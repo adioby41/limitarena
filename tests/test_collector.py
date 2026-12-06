@@ -181,3 +181,23 @@ async def test_silent_lynx_warning(tmp_path, caplog):
     text = caplog.text
     assert "соединение есть, но данных нет" in text
     assert "results: подключён, 0 байт" in text
+
+
+async def test_listen_mode_field_and_wait_warning(tmp_path, caplog):
+    """FieldLynx в режиме connect: Сборщик слушает, предупреждает, пока никто не подключился."""
+    cfg = Config(home=tmp_path, raw=False, listen=True, results_port=0, timer_port=0)
+    col = Collector(cfg)
+    col.started -= 100
+    srv = await col._listen("results", 0)
+    port = srv.sockets[0].getsockname()[1]
+    w = asyncio.create_task(col.watch(every=0.1, silent_after=0.05))
+    with caplog.at_level("INFO", logger="collector"):
+        await asyncio.sleep(0.3)
+        assert "Lynx ещё не подключился" in caplog.text
+        _, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(page("7.33"))
+        await writer.drain()
+        await asyncio.sleep(0.3)
+    w.cancel(); writer.close(); srv.close()
+    assert col.store.counts()["attempts"] == 1
+    assert "Lynx connected" in caplog.text

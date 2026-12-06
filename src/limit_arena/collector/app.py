@@ -71,6 +71,7 @@ class Collector:
         self.channels = {n: Channel(n, LynxStreamParser(cfg.encoding), self._new_asm()) for n in names}
         self.clients: set = set()
         self.seq = 0
+        self.started = time.time()
         self._raw: dict[str, RawWriter] = {}
 
     # ---------- приём ----------
@@ -220,6 +221,14 @@ class Collector:
                             "статус «Отображает».", n, int(time.time() - c.connected_at))
                 elif c.bytes:
                     warned.discard(n)
+                if (not c.connected and (self.cfg.listen or self.cfg.kind == "finish")
+                        and time.time() - self.started > silent_after and f"wait-{n}" not in warned):
+                    warned.add(f"wait-{n}")
+                    port = self.cfg.finish_port if self.cfg.kind == "finish" else \
+                        (self.cfg.results_port if n == "results" else self.cfg.timer_port)
+                    log.warning("%s: Lynx ещё не подключился. Проверьте в Lynx табло этого канала: "
+                                "network (connect), IP 127.0.0.1, порт %d, Юникод; после правки "
+                                "настроек FieldLynx нужен перезапуск.", n, port)
             line = " | ".join(parts) + f" | экранов: {len(self.clients)}"
             if line != last:
                 log.info("статус: %s", line)

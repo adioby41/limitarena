@@ -2,7 +2,14 @@
 chcp 65001 >nul
 cd /d "%~dp0"
 set /p N=Номер сектора (1-6): 
-echo LIMIT Арена - Сборщик, Сектор %N%. Подключается к FieldLynx 1956 и 1955
+set /a RP=2000+%N%
+set /a TP=2020+%N%
+echo.
+echo LIMIT Арена - Сборщик, Сектор %N%. Ждёт подключения FieldLynx.
+echo В FieldLynx два НОВЫХ табло, режим network (connect), IP 127.0.0.1:
+echo   результаты  limit_arena_results.lss  порт %RP%
+echo   таймер      limit_arena_field.lss    порт %TP%
 echo Не закрывайте это окно во время соревнований.
-LimitCollector.exe --type field --node "Сектор %N%"
+echo.
+LimitCollector.exe --type field --node "Сектор %N%" --listen --results-port %RP% --timer-port %TP%
 pause

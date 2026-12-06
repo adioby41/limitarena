@@ -32,26 +32,35 @@
 
 3. НОУТБУК СЕКТОРА (FieldLynx), на каждом секторе
 -------------------------------------------------
+FieldLynx САМ подключается к Сборщику (network (connect)). Так Сборщик всегда
+получает свои данные и не мешает программе «Табло» и порталу.
+Существующие табло (results, tab, portal...) НЕ меняйте — создайте два новых.
 Нужен плагин Scoreboard той же версии, что и FieldLynx.
 
-1) Скопируйте limit_arena_results.lss и limit_arena_field.lss в папку FieldLynx.
-2) Табло 1 — РЕЗУЛЬТАТЫ:
-     Script ........ limit_arena_results.lss
-     Serial Port ... Network (listen)
-     Port .......... 1956
-     Code Set ...... Unicode
-     Галочки ....... Auto Display Mark, Auto Display Next Athlete
-3) Табло 2 — ТАЙМЕР ПОПЫТКИ:
-     Script ........ limit_arena_field.lss
-     Serial Port ... Network (listen)
-     Port .......... 1955
-     Code Set ...... Unicode
-     Галочка ....... Output Athlete Timer
-   (таймер всегда на отдельном табло: Output Athlete Timer выключает результаты)
-4) Перезапустите FieldLynx — без перезапуска новые настройки не работают.
-5) Запустите Сборщик_сектор.bat и введите номер сектора. После подключения
-   в окне появятся строки «connected to 127.0.0.1:1956» и «...:1955».
+Порты зависят от номера сектора N: результаты 2000+N, таймер 2020+N
+  Сектор 1: 2001 и 2021     Сектор 4: 2004 и 2024
+  Сектор 2: 2002 и 2022     Сектор 5: 2005 и 2025
+  Сектор 3: 2003 и 2023     Сектор 6: 2006 и 2026
 
+1) Скопируйте limit_arena_results.lss и limit_arena_field.lss в папку FieldLynx.
+2) Табло -> «Новое», имя limit_res — РЕЗУЛЬТАТЫ:
+     Скрипт (все три строки) ... limit_arena_results.lss
+     Serial ..................... network (connect)
+     IP Address ................. 127.0.0.1
+     Port Number ................ 2001 (для сектора 1)
+     Кодировка .................. Юникод
+     Settings... ................ галочки Auto Display Mark, Auto Display Next Athlete
+3) Табло -> «Новое», имя limit_tab — ТАЙМЕР ПОПЫТКИ:
+     Скрипт (все три строки) ... limit_arena_field.lss
+     Serial ..................... network (connect)
+     IP Address ................. 127.0.0.1
+     Port Number ................ 2021 (для сектора 1)
+     Кодировка .................. Юникод
+     Settings... ................ галочка Output Athlete Timer
+4) Запустите Сборщик_сектор.bat и введите номер сектора.
+5) Перезапустите FieldLynx. После подключения в окне Сборщика появятся строки
+   «results: Lynx connected» и «timer: Lynx connected».
+   Раз в 15 секунд Сборщик пишет статус: сколько байт и кадров пришло.
 
 4. ЗАПИСИ ДЛЯ ПРОВЕРКИ
 ----------------------
