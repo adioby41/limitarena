@@ -115,15 +115,6 @@ Item {
         }
     }
 
-    // ---------- сообщение судьи поверх ----------
-    Rectangle {
-        visible: !!view.message
-        x: 0; y: 128 * u; width: 336 * u; height: 40 * u
-        color: theme.red
-        FitText { anchors.centerIn: parent; text: (view.message || "").toUpperCase(); family: theme.font
-                  size: 26 * u; maxWidth: 316 * u; center: true }
-    }
-
     // ---------- анимации ----------
     onModeChanged: {
         if (mode === "finish") finAnim.restart();

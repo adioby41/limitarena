@@ -17,7 +17,7 @@ import queue
 import time
 
 from PySide6.QtCore import QRect, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QWindow, QGuiApplication
 
 from .bridge import ScreenView, make_view
 from .client import CollectorClient
@@ -39,6 +39,7 @@ class ScreenApp:
         self.sv = ScreenView()
         self.client = CollectorClient(url, demo=demo)
         self.screen_id: str | None = None
+        self._full_once = False
 
         if layout == "auto":
             w, h = (geometry[2], geometry[3]) if geometry else (16, 9)
@@ -111,6 +112,10 @@ class ScreenApp:
                 self.out.show()
             return
         if self.mode == "full":
+            # пользователь сам свернул в окно (F11 / Esc / двойной щелчок) — не мешаем
+            if self._full_once and self.out.visibility() == QWindow.Windowed:
+                return
+            self._full_once = True
             if self.out.screen() is not s or self.out.geometry() != s.geometry():
                 self.out.setScreen(s)
                 self.out.setGeometry(s.geometry())

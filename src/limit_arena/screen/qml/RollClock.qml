@@ -12,15 +12,19 @@ Item {
     implicitWidth: row.width; implicitHeight: cellH
     TextMetrics { id: zero; font.family: c.theme.font; font.pixelSize: c.fontPx; text: "0" }
     readonly property var chars: (c.text || "").split("")
+    // Колонки считаются с правого края: десятые, точка, секунды, десятки, «:», минуты…
+    // Так при «9.9» → «10.0» существующие цифры остаются в своих колонках (и крутятся),
+    // а новая колонка просто добавляется слева.
     Row {
         id: row
         anchors.centerIn: parent
+        layoutDirection: Qt.RightToLeft
         Repeater {
             model: c.chars.length
             Item {
-                readonly property string ch: c.chars[index]
+                readonly property string ch: c.chars[c.chars.length - 1 - index] || ""
                 readonly property bool isDigit: ch >= "0" && ch <= "9"
-                readonly property bool last: index === c.chars.length - 1
+                readonly property bool last: index === 0
                 width: isDigit ? zero.advanceWidth + 2 : sep.implicitWidth
                 height: c.cellH
                 RollDigit {

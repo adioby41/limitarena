@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 
 // Корень экрана LIMIT Арена. Один макет для LED 336×168 и для экрана 16:9:
 // всё задано в «пикселях LED» и умножается на u = min(W/336, H/168).
@@ -58,6 +59,21 @@ Item {
         width: 6 * th.u; height: width; radius: width / 2
         color: th.live
     }
+
+    // F11 или двойной щелчок — во весь экран / обратно в окно; Esc — из полноэкранного в окно
+    function toggleFull() {
+        var win = Window.window;
+        if (!win) return;
+        if (win.visibility === Window.FullScreen) win.showNormal(); else win.showFullScreen();
+    }
+    focus: true
+    Keys.onPressed: function(e) {
+        if (e.key === Qt.Key_F11) { root.toggleFull(); e.accepted = true; }
+        else if (e.key === Qt.Key_Escape && Window.window && Window.window.visibility === Window.FullScreen) {
+            Window.window.showNormal(); e.accepted = true;
+        }
+    }
+    MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton; onDoubleClicked: root.toggleFull() }
 
     Component { id: field; Field { view: root.view; theme: th } }
     Component { id: run; Run { view: root.view; theme: th } }
