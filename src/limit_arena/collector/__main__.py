@@ -32,10 +32,12 @@ def parse_replay(arg: str) -> tuple[Path, float]:
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="LimitCollector")
     p.add_argument("--node", default="Сектор 1", help="отображаемое имя узла")
-    p.add_argument("--type", dest="kind", choices=["field"], default="field")
+    p.add_argument("--type", dest="kind", choices=["field", "finish"], default="field",
+                   help="field — FieldLynx, finish — FinishLynx")
     p.add_argument("--encoding", default="auto", choices=["auto", "utf-16le", "cp1251", "utf-8"])
     p.add_argument("--results-port", type=int, default=1956)
     p.add_argument("--timer-port", type=int, default=1955)
+    p.add_argument("--finish-port", type=int, default=2011)
     p.add_argument("--listen", action="store_true", help="обратный режим: ждать подключения Lynx")
     p.add_argument("--ws-port", type=int, default=8092)
     p.add_argument("--keep-days", default="14", help="7 / 14 / 30 / never")
@@ -54,7 +56,8 @@ def main(argv: list[str] | None = None) -> None:
                                   logging.StreamHandler()])
     keep = None if a.keep_days == "never" else int(a.keep_days)
     cfg = Config(home=home, node=a.node, kind=a.kind, encoding=a.encoding,
-                 results_port=a.results_port, timer_port=a.timer_port, listen=a.listen,
+                 results_port=a.results_port, timer_port=a.timer_port, finish_port=a.finish_port,
+                 listen=a.listen,
                  ws_port=a.ws_port, keep_days=keep)
     replay, speed = None, 1.0
     if a.replay:

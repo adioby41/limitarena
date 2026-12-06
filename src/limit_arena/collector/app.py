@@ -1,7 +1,7 @@
 """LimitCollector: приём с Lynx по 127.0.0.1, база, раздача экранам по WebSocket.
 
-Сейчас реализован тип узла field (FieldLynx). Тип finish подключится после
-получения ResulTV.lss и записей .bin фотофиниша.
+Типы узла: field (FieldLynx: результаты 1956 + таймер 1955, Сборщик подключается)
+и finish (FinishLynx по ResulTV.lss: FinishLynx сам подключается к 127.0.0.1:2011).
 Ключ комплекта и выбор сетевого интерфейса (ТЗ, п. 2.1, 2.5) — этап «Сеть».
 """
 from __future__ import annotations
@@ -16,9 +16,11 @@ from pathlib import Path
 import websockets
 
 from ..lynx.fieldlynx import FieldLynxAssembler
+from ..lynx.finishlynx import FinishLynxAssembler
 from ..lynx.stream import LynxStreamParser
 from . import demo as demo_mod
 from .rawlog import RawWriter, channel_of, read_records
+from .finish_state import FinishState
 from .state import FieldState
 from .store import Store, cleanup_old, day_file
 
@@ -34,6 +36,7 @@ class Config:
     host: str = "127.0.0.1"
     results_port: int = 1956
     timer_port: int = 1955
+    finish_port: int = 2011
     listen: bool = False               # обратный режим: Сборщик слушает
     ws_host: str = "0.0.0.0"
     ws_port: int = 8092
@@ -46,7 +49,7 @@ class Config:
 class Channel:
     name: str
     parser: LynxStreamParser
-    asm: FieldLynxAssembler = field(default_factory=FieldLynxAssembler)
+    asm: object = None
     frames: int = 0
     connected: bool = False
 
@@ -60,8 +63,10 @@ class Collector:
         for f in removed:
             log.info("cleanup: removed %s", f)
         self.store = Store(day_file(self.data_dir))
-        self.state = FieldState(self.store, cfg.home / "event_types.json")
-        self.channels = {n: Channel(n, LynxStreamParser(cfg.encoding)) for n in ("results", "timer")}
+        state_cls = FinishState if cfg.kind == "finish" else FieldState
+        self.state = state_cls(self.store, cfg.home / "event_types.json")
+        names = ("results",) if cfg.kind == "finish" else ("results", "timer")
+        self.channels = {n: Channel(n, LynxStreamParser(cfg.encoding), self._new_asm()) for n in names}
         self.clients: set = set()
         self.seq = 0
         self._raw: dict[str, RawWriter] = {}
@@ -84,10 +89,13 @@ class Collector:
             self._broadcast(deltas)
         return deltas
 
+    def _new_asm(self):
+        return FinishLynxAssembler() if self.cfg.kind == "finish" else FieldLynxAssembler()
+
     def reset_channel(self, channel: str) -> None:
         """Новое соединение — новый разборщик (кодировка определяется заново)."""
         self.channels[channel].parser = LynxStreamParser(self.cfg.encoding)
-        self.channels[channel].asm = FieldLynxAssembler()
+        self.channels[channel].asm = self._new_asm()
 
     # ---------- раздача ----------
     def snapshot_msg(self) -> str:
@@ -162,7 +170,7 @@ class Collector:
         return await asyncio.start_server(handle, self.cfg.host, port)
 
     async def replay(self, path: Path, speed: float = 1.0, loop: bool = False) -> None:
-        channel = channel_of(path)
+        channel = "results" if self.cfg.kind == "finish" else channel_of(path)
         while True:
             self.reset_channel(channel)
             last = 0.0
@@ -177,7 +185,9 @@ class Collector:
         while True:
             for ch in self.channels:
                 self.reset_channel(ch)
-            for step in demo_mod.scenario(fast=fast):
+            steps = demo_mod.scenario_finish(fast=fast) if self.cfg.kind == "finish" \
+                else demo_mod.scenario(fast=fast)
+            for step in steps:
                 await asyncio.sleep(step.delay)
                 self.feed(step.channel, step.data, record=False)
             if not loop:
@@ -192,6 +202,9 @@ class Collector:
             tasks.append(self.replay(replay, speed, loop))
         elif demo:
             tasks.append(self.demo(loop=True))
+        elif self.cfg.kind == "finish":
+            await self._listen("results", self.cfg.finish_port)
+            log.info("waiting for FinishLynx on %s:%d", self.cfg.host, self.cfg.finish_port)
         elif self.cfg.listen:
             await self._listen("results", self.cfg.results_port)
             await self._listen("timer", self.cfg.timer_port)

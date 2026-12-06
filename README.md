@@ -1,9 +1,10 @@
-# LIMIT Арена — Сборщик (LimitCollector), версия 0.1
+# LIMIT Арена — Сборщик (LimitCollector), версия 0.2
 
-Первая сборка по ТЗ «LIMIT Арена» v1.3, шаг 2: сбор данных с FieldLynx.
+Сборка по ТЗ «LIMIT Арена» v1.3, шаг 2: сбор данных с FieldLynx и FinishLynx.
 
 ## Что уже работает
 
+- Приём с FinishLynx (`--type finish`): FinishLynx сам подключается к `127.0.0.1:2011` по `ResulTV.lss`. Стартовый протокол, бегущее и остановленное время, результаты (весь забег в каждом кадре), «Официально», сообщения, очистка кодом `000-0-00`.
 - Приём с FieldLynx по `127.0.0.1`: результаты (порт `1956`) и таймер попытки (`1955`), переподключение каждые 3 сек; обратный режим `--listen`.
 - Кодировка определяется сама (Unicode / cp1251), можно задать вручную.
 - Разбор кадров устойчив к разрезке по любому байту, мусору и слишком большим кадрам.
@@ -16,16 +17,19 @@
 
 ```
 LimitCollector.exe --node "Сектор 1"                 обычная работа с FieldLynx
+LimitCollector.exe --type finish --node "Фотофиниш"  обычная работа с FinishLynx
+LimitCollector.exe --type finish --demo              демо забега 100 м
 LimitCollector.exe --demo                            демо: длина, ядро, высота
 LimitCollector.exe --replay logs\raw\файл.raw:4      повтор записи в 4 раза быстрее
 LimitCollector.exe --keep-days 30                    срок хранения (7 / 14 / 30 / never)
 ```
+
+FinishLynx: скрипт `ResulTV.lss`, Network (connect) на `127.0.0.1:2011`, Unicode или cp1251.
 
 FieldLynx: скрипты `limit_arena_results.lss` (порт 1956) и `limit_arena_field.lss` (порт 1955),
 Unicode, Network (listen).
 
 ## Что ещё не сделано (следующие шаги)
 
-- FinishLynx — нужен скрипт `ResulTV.lss` и записи `.bin` фотофиниша.
 - Сверка с реальными записями `.bin`: формат отметок в высоте/шесте и в многострочной таблице.
 - Значок в трее и окно программы, ключ комплекта, выбор сетевого интерфейса.

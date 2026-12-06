@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import shutil
 import sqlite3
 import time
@@ -25,6 +26,12 @@ CREATE TABLE IF NOT EXISTS athletes (
   flight TEXT, name TEXT, team TEXT, place TEXT, best TEXT,
   updated REAL,
   PRIMARY KEY (event_no, round, bib)
+);
+CREATE TABLE IF NOT EXISTS heats (
+  event_no TEXT, round TEXT, heat TEXT, kind TEXT,
+  name TEXT, wind TEXT, official INTEGER DEFAULT 0, start_type TEXT,
+  lines TEXT, updated REAL,
+  PRIMARY KEY (event_no, round, heat, kind)
 );
 CREATE TABLE IF NOT EXISTS attempts (
   event_no TEXT, round TEXT, bib TEXT, attempt INTEGER,
@@ -99,17 +106,35 @@ class Store:
                  official=excluded.official, updated=excluded.updated""",
             (event_no, round_, bib, attempt, mark, wind, int(official), time.time()))
 
+    def upsert_heat(self, key, kind: str, name: str, wind: str, official: bool,
+                    start_type: str, lines_json: str) -> None:
+        """Последний кадр забега целиком (ТЗ, п. 5.2): каждый кадр FinishLynx
+        содержит весь забег, поэтому запись просто заменяется."""
+        self.db.execute(
+            """INSERT INTO heats(event_no, round, heat, kind, name, wind, official, start_type, lines, updated)
+               VALUES(?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(event_no, round, heat, kind) DO UPDATE SET
+                 name=excluded.name, wind=excluded.wind, official=excluded.official,
+                 start_type=excluded.start_type, lines=excluded.lines, updated=excluded.updated""",
+            (*key, kind, name, wind, int(official), start_type, lines_json, time.time()))
+
     # ---------- чтение ----------
     def snapshot(self) -> dict:
         ev = [dict(r) for r in self.db.execute("SELECT * FROM events ORDER BY event_no, round, flight")]
         ath = [dict(r) for r in self.db.execute("SELECT * FROM athletes")]
         att = [dict(r) for r in self.db.execute(
             "SELECT * FROM attempts ORDER BY event_no, round, bib, attempt")]
-        return {"events": ev, "athletes": ath, "attempts": att}
+        heats = []
+        for r in self.db.execute("SELECT * FROM heats ORDER BY event_no, round, heat, kind"):
+            d = dict(r)
+            d["lines"] = json.loads(d["lines"] or "[]")
+            heats.append(d)
+        return {"events": ev, "athletes": ath, "attempts": att, "heats": heats}
 
     def counts(self) -> dict:
         q = lambda t: self.db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-        return {"events": q("events"), "athletes": q("athletes"), "attempts": q("attempts")}
+        return {"events": q("events"), "athletes": q("athletes"), "attempts": q("attempts"),
+                "heats": q("heats")}
 
 
 class _Tx:
