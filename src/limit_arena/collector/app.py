@@ -1,7 +1,7 @@
 """LimitCollector: приём с Lynx по 127.0.0.1, база, раздача экранам по WebSocket.
 
 Типы узла: field (FieldLynx: результаты 1956 + таймер 1955, Сборщик подключается)
-и finish (FinishLynx по ResulTV.lss: FinishLynx сам подключается к 127.0.0.1:2011).
+и finish (FinishLynx по ResulTV.lss: FinishLynx сам подключается к 127.0.0.1:2000).
 Ключ комплекта и выбор сетевого интерфейса (ТЗ, п. 2.1, 2.5) — этап «Сеть».
 """
 from __future__ import annotations
@@ -36,7 +36,7 @@ class Config:
     host: str = "127.0.0.1"
     results_port: int = 1956
     timer_port: int = 1955
-    finish_port: int = 2011
+    finish_port: int = 2000
     listen: bool = False               # обратный режим: Сборщик слушает
     ws_host: str = "0.0.0.0"
     ws_port: int = 8092

@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--encoding", default="auto", choices=["auto", "utf-16le", "cp1251", "utf-8"])
     p.add_argument("--results-port", type=int, default=1956)
     p.add_argument("--timer-port", type=int, default=1955)
-    p.add_argument("--finish-port", type=int, default=2011)
+    p.add_argument("--finish-port", type=int, default=2000)
     p.add_argument("--listen", action="store_true", help="обратный режим: ждать подключения Lynx")
     p.add_argument("--ws-port", type=int, default=8092)
     p.add_argument("--keep-days", default="14", help="7 / 14 / 30 / never")
@@ -79,7 +79,7 @@ def is_port_busy(e: OSError) -> bool:
 
 
 def port_busy_text(e: OSError) -> str:
-    port = next((p for p in ("8092", "2011", "1956", "1955") if p in str(e)), "")
+    port = next((p for p in ("8092", "2000", "2011", "1956", "1955") if p in str(e)), "")
     return (
         "\n" + "=" * 60 + "\n"
         f"ОШИБКА: порт {port} уже занят на этом компьютере.\n\n"

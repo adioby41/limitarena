@@ -15,20 +15,23 @@
 
 2. ПК ФОТОФИНИША (FinishLynx)
 -----------------------------
+FinishLynx САМ подключается к Сборщику. Существующие табло (ResulTV «Табло»,
+портал) НЕ меняйте — создайте одно новое табло только для LIMIT.
+
 1) Скопируйте ResulTV.lss из этой папки в папку FinishLynx (где FinishLynx.exe),
    если его там нет.
-2) FinishLynx: меню Scoreboard -> Options, добавьте табло:
-     Script ........ ResulTV.lss
-     Serial Port ... Network (connect)
+2) FinishLynx: Табло -> Параметры (Scoreboard -> Options) -> «Новое», имя limit:
+     Скрипт ........ ResulTV.lss
+     Serial ........ network (connect)
      IP Address .... 127.0.0.1
-     Port .......... 2011
-     Code Set ...... Unicode
-     Results ....... Auto
+     Port Number ... 2000
+     Кодировка ..... Юникод
+     Бегущее время . включено (Running Time)
+     Результаты .... Авто (Results: Auto)
 3) Буфер порта: зажмите Ctrl+Shift и откройте File -> Options -> Scoreboards,
    PortBuffer = 32768.
 4) Запустите Сборщик_фотофиниш.bat. Когда FinishLynx подключится, в окне
-   появится строка «Lynx connected».
-
+   появится строка «results: Lynx connected». Раз в 15 секунд — статус.
 
 3. НОУТБУК СЕКТОРА (FieldLynx), на каждом секторе
 -------------------------------------------------
