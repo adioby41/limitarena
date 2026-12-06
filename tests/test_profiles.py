@@ -46,7 +46,17 @@ def test_controller_switches_collector_and_screen(tmp_path):
         asyncio.set_event_loop(loop)
         loop.create_task(start())
         loop.run_forever()
-    threading.Thread(target=serve, daemon=True).start()
+    th = threading.Thread(target=serve, daemon=True)
+    th.start()
+    try:
+        _switch(tmp_path, col, port)
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        th.join(3)
+        col.store.close()
+
+
+def _switch(tmp_path, col, port):
     assert wait(lambda: "p" in port)
     url = f"ws://127.0.0.1:{port['p']}"
 
