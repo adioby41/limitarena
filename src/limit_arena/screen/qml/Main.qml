@@ -35,6 +35,29 @@ Item {
 
     Rectangle { anchors.fill: parent; color: root.bg }
 
+    // беговые дорожки — вираж стадиона на весь экран: дуги уходят за края и проходят под шапкой
+    Canvas {
+        id: lanes
+        visible: root.view && ["idle", "blank", "winner", "top3", "text", "media"].indexOf(root.view.mode) < 0
+        anchors.fill: parent
+        renderStrategy: Canvas.Cooperative
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onPaint: {
+            var c = getContext("2d"), u = th.u;
+            c.reset();
+            var cx = stage.x + 400 * u, cy = stage.y + 230 * u;   // центр виража — за правым нижним углом
+            c.lineWidth = Math.max(2, 3.2 * u);
+            for (var i = 0; i < 9; i++) {
+                var r = (110 + i * 19) * u;
+                c.strokeStyle = i === 0 ? "#34421A" : "#1D1D1D";   // внутренняя бровка чуть в лайм
+                c.beginPath();
+                c.arc(cx, cy, r, Math.PI * 0.9, Math.PI * 1.75, false);
+                c.stroke();
+            }
+        }
+    }
+
     Item {
         id: stage
         width: 336 * th.u; height: 168 * th.u
@@ -42,30 +65,13 @@ Item {
         clip: true
 
         // ---- штрихи фона (чтобы чёрное поле не было пустым) ----
-        // косые полосы справа — фирменный мотив LIMIT, очень тёмные, не мешают цифрам
-        Item {
-            // под логотипом полос нет — брендбук: логотип не ставим на пёстрый фон
-            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media"].indexOf(root.view.mode) < 0
-            x: 176 * th.u; y: 0; width: 160 * th.u; height: 168 * th.u
-            clip: true
-            Repeater {
-                model: 9
-                Rectangle {
-                    x: (index * 26 - 30) * th.u; y: -40 * th.u
-                    width: 9 * th.u; height: 260 * th.u
-                    rotation: 28
-                    color: "#121212"
-                    antialiasing: true
-                }
-            }
-        }
         // полоса шапки и лаймовая метка слева
         Rectangle {
             visible: root.view && ["idle", "blank", "winner", "top3", "text", "media"].indexOf(root.view.mode) < 0
             x: 0; y: 0; width: 336 * th.u; height: 32 * th.u
             gradient: Gradient { orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: "#1A1A1A" }
-                GradientStop { position: 1; color: "#0A0A0A" } }
+                GradientStop { position: 0; color: "#E61A1A1A" }
+                GradientStop { position: 1; color: "#B30A0A0A" } }
         }
         Rectangle {
             visible: root.view && ["idle", "blank", "winner", "top3", "text", "media"].indexOf(root.view.mode) < 0
