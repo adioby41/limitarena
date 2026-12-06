@@ -207,6 +207,20 @@ class Collector:
             if not loop:
                 return
 
+    def _silent_hint(self, channel: str) -> str:
+        if self.cfg.kind == "finish":
+            return ("Это нормально, пока в FinishLynx ничего не происходит: данные идут только "
+                    "при событиях. Для проверки откройте забег и выведите на табло стартовый "
+                    "протокол, запустите время (старт) или выведите результаты. Если и тогда "
+                    "пусто — проверьте у табло limit скрипт ResulTV.lss и статус «Отображает».")
+        if self.cfg.listen:
+            return ("Это нормально, пока на секторе нет событий. Вызовите спортсмена или "
+                    "запустите таймер попытки. Если и тогда пусто — проверьте скрипт табло "
+                    "и его Settings... (Auto Display / Output Athlete Timer).")
+        return ("Проверьте: 1) не подключена ли к этому порту другая программа (Табло/ResulTV, "
+                "портал) — Lynx может отдавать данные только первому; 2) у табло включены "
+                "Auto Display и статус «Отображает». Надёжнее режим connect (Сборщик_сектор.bat).")
+
     async def watch(self, every: float = 15.0, silent_after: float = 30.0) -> None:
         """Раз в 15 сек — короткий статус в окне; предупреждение, если Lynx
         подключён, но молчит (чаще всего порт уже занят программой «Табло»)."""
@@ -221,11 +235,8 @@ class Collector:
                 if c.connected and c.bytes == 0 and time.time() - c.connected_at > silent_after:
                     if n not in warned:
                         warned.add(n)
-                        log.warning(
-                            "%s: соединение есть, но данных нет %d сек. Проверьте: 1) не подключена ли к "
-                            "этому порту другая программа (Табло/ResulTV, портал) — Lynx может отдавать "
-                            "данные только первому; 2) в FieldLynx у табло включены Auto Display и "
-                            "статус «Отображает».", n, int(time.time() - c.connected_at))
+                        log.warning("%s: соединение есть, но данных нет %d сек. %s", n,
+                                    int(time.time() - c.connected_at), self._silent_hint(n))
                 elif c.bytes:
                     warned.discard(n)
                 if (not c.connected and (self.cfg.listen or self.cfg.kind == "finish")
