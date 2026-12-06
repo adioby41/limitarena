@@ -29,6 +29,29 @@ def parse_replay(arg: str) -> tuple[Path, float]:
     return Path(arg), 1.0
 
 
+def _console_look(a, version: str) -> None:
+    """Windows: заголовок и иконка «L» у окна консоли Сборщика (иконка берётся из самого exe).
+    В классической консоли (conhost) видна на панели задач; в Windows Terminal — только заголовок."""
+    import sys
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        node = getattr(a, "node", "") or "Сборщик"
+        ctypes.windll.kernel32.SetConsoleTitleW(f"LIMIT Сборщик · {node} · v{version}")
+        hwnd = ctypes.windll.kernel32.GetConsoleWindow()
+        if not hwnd or not getattr(sys, "frozen", False):
+            return
+        shell32, user32 = ctypes.windll.shell32, ctypes.windll.user32
+        big, small = ctypes.c_void_p(), ctypes.c_void_p()
+        if shell32.ExtractIconExW(sys.executable, 0, ctypes.byref(big), ctypes.byref(small), 1):
+            WM_SETICON = 0x0080
+            user32.SendMessageW(hwnd, WM_SETICON, 1, big)      # ICON_BIG — панель задач, Alt+Tab
+            user32.SendMessageW(hwnd, WM_SETICON, 0, small)    # ICON_SMALL — заголовок окна
+    except Exception:                                         # оформление — не повод падать
+        pass
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="LimitCollector")
     p.add_argument("--node", default="Сектор 1", help="отображаемое имя узла")
@@ -57,6 +80,7 @@ def main(argv: list[str] | None = None) -> None:
                                   logging.StreamHandler()])
     from .. import __version__
     logging.getLogger("collector").info("LIMIT Арена v%s", __version__)
+    _console_look(a, __version__)
     keep = None if a.keep_days == "never" else int(a.keep_days)
     cfg = Config(home=home, node=a.node, kind=a.kind, encoding=a.encoding,
                  results_port=a.results_port, timer_port=a.timer_port, finish_port=a.finish_port, finish_timer_port=a.finish_timer_port,
