@@ -91,10 +91,9 @@ jobs:
           # ключ для проверки — секрет репозитория LIMIT_CI_KEY; без него проверяется, что всё заперто
           $haveKey = [bool]$env:LIMIT_CI_KEY
           if ($haveKey) {
-            Set-Content -Encoding utf8 -NoNewline (Join-Path $h.FullName "limit.key") $env:LIMIT_CI_KEY
-            Write-Output ("CI key: {0} chars, starts {1}" -f $env:LIMIT_CI_KEY.Trim().Length, $env:LIMIT_CI_KEY.Trim().Substring(0, [Math]::Min(6, $env:LIMIT_CI_KEY.Trim().Length)))
-            Get-ChildItem $h.FullName | Format-Table Name, Length
-            python -c "import sys; sys.path.insert(0, 'src'); from limit_arena.licence import Guard; g = Guard(sys.argv[1]); print('guard:', g.check(), g.error, g.lic.text() if g.lic else '')" $h.FullName
+            $kf = Join-Path $h.FullName "limit.key"
+            [System.IO.File]::WriteAllText($kf, $env:LIMIT_CI_KEY.Trim())
+            Write-Output ("CI key: {0} bytes in {1}" -f (Get-Item $kf).Length, $kf)
           }
           $c = Start-Process -FilePath "LIMIT_Arena/Сборщик/LimitCollector.exe" -ArgumentList "--demo","--home",$h.FullName,"--ws-port","18092" -PassThru
           $s = Start-Process -FilePath "LIMIT_Arena/Экран/LimitScreen.exe" -ArgumentList "--collector","ws://127.0.0.1:18092","--mode","led","--geometry","0,0,336,168","--no-preview","--control-port","18094","--home",$h.FullName -PassThru
