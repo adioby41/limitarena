@@ -73,16 +73,19 @@ def test_round_summary_and_final_lineup():
     assert T.catalog(m)[0]["heats"] == ["1", "2"]
 
 
-def test_high_jump_many_heights_folds_early():
+def test_high_jump_shows_last_nine_heights():
     m = ScreenModel()
     m.kind = "field"
     hts = [f"{1.50 + 0.03 * i:.2f}" for i in range(12)]
+    vert = [{"event_no": "7", "round": "3", "bib": "1", "seq": i, "height": h,
+             "marks": "XO" if i < 2 else ("O" if i < 11 else "XXX")} for i, h in enumerate(hts)]
+    vert += [{"event_no": "7", "round": "3", "bib": "2", "seq": i, "height": h,
+              "marks": "O" if i < 1 else "XXX"} for i, h in enumerate(hts[:2])]
     m.data = {"events": [{"event_no": "7", "round": "3", "flight": "1", "name": "Прыжок в высоту", "subtype": "jump_v"}],
-              "attempts": [], "roster": {"7|3": {"1": {"bib": "1", "name": "Анна ЖУК", "team": "Минская"}}},
-              "vertical": [{"event_no": "7", "round": "3", "bib": "1", "seq": i, "height": h,
-                            "marks": "XO" if i < 2 else ("O" if i < 11 else "XXX")} for i, h in enumerate(hts)]}
+              "attempts": [], "vertical": vert,
+              "roster": {"7|3": {"1": {"bib": "1", "name": "Анна ЖУК", "team": "Минская"},
+                                 "2": {"bib": "2", "name": "Ирина ЛЯХ", "team": "Минская"}}}}
     t = T.field_table(m, "7", "3")
-    keys = [c["key"] for c in t["columns"]]
-    assert "early" in keys and len([k for k in keys if k.startswith("a")]) == 8
-    r = t["rows"][0]
-    assert r["early"] == "2X" and r["a7"] == "XXX" and r["result"] == hts[10]
+    assert [c["label"] for c in t["columns"] if c["kind"] == "attempt"] == hts[3:]
+    early = t["rows"][1]                       # выбыла на 1.53 — в видимых высотах пусто, есть место и результат
+    assert early["place"] == "2" and early["result"] == hts[0] and all(early[f"a{i}"] == "" for i in range(9))

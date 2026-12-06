@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 import os
 from pathlib import Path
 
@@ -27,6 +28,7 @@ class ControlBridge(QObject):
         self._collectors: list = []
         self._media: list = []
         self._catalog: list = []
+        self._recs: list = []
         self._seen = (-1, None)
         self.timer = QTimer(interval=250, timeout=self._poll)
         self.timer.start()
@@ -42,6 +44,7 @@ class ControlBridge(QObject):
         self._collectors = cols
         self._media = media
         self._catalog = self.core.catalog()
+        self._recs = [{**r, "time": time.strftime("%H:%M", time.localtime(r["at"]))} for r in self.core.recs]
         self.changed.emit()
 
     @staticmethod
@@ -73,6 +76,25 @@ class ControlBridge(QObject):
         return self._catalog
 
     catalog = Property("QVariant", get_catalog, notify=changed)
+
+    def get_recs(self):
+        return self._recs
+
+    recs = Property("QVariant", get_recs, notify=changed)
+
+    @Slot(str, str, str)
+    def recAction(self, rec_id: str, action: str, target: str) -> None:
+        """action: show | queue | dismiss; target — экран или group:<имя>."""
+        r = next((x for x in self.core.recs if x["id"] == rec_id), None)
+        if r is None:
+            return
+        if action in ("show", "queue"):
+            for a in self._targets(target):
+                if action == "show":
+                    self.core.show_item(a, r["item"])
+                else:
+                    self.core.queue_add(a, r["item"])
+        self.core.dismiss(rec_id)
 
     def _targets(self, target: str) -> list[str]:
         """адрес экрана или "group:<имя>" ("group:" — все экраны)"""

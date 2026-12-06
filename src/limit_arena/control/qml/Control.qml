@@ -22,6 +22,17 @@ Rectangle {
     readonly property var groups: (control && control.groups) || []
     readonly property var mediaFiles: (control && control.media) || []
     readonly property var catalog: (control && control.catalog) || []
+    readonly property var recs: (control && control.recs) || []
+    // куда отправлять рекомендации: [подпись, цель]; по умолчанию — большой экран, если он есть
+    readonly property var recTargets: {
+        var out = [["Все экраны", "group:"]];
+        for (var i = 0; i < groups.length; i++) out.push(["Группа: " + groups[i], "group:" + groups[i]]);
+        for (var j = 0; j < screens.length; j++) out.push([screens[j].name + (screens[j].layout === "big" ? " (большой)" : ""), screens[j].addr]);
+        return out;
+    }
+    property string recTarget: ""
+    readonly property string recTargetEff: recTarget !== "" ? recTarget
+        : ((screens.filter(function(s) { return s.layout === "big" })[0] || {}).addr || "group:")
     readonly property var images: mediaFiles.filter(function(n) { return !/\.(mp4|mov|m4v|webm|avi|mkv|wmv)$/i.test(n) })
     readonly property var widgets: [["live", "Live"], ["winner", "Победитель"], ["top3", "Топ-3"],
                                     ["logo", "Логотип"], ["blank", "Пусто"]]
@@ -495,134 +506,187 @@ Rectangle {
             }
         }
 
-        // ---------- экраны ----------
-        ScrollView {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            clip: true
-            contentWidth: availableWidth
-            Flow {
-                width: parent.width
-                spacing: 18
-                Text {
-                    visible: root.screens.length === 0
-                    width: 700
-                    color: root.muted; font.pixelSize: 16; wrapMode: Text.WordWrap
-                    text: "Экранов пока нет. Запустите на ноутбуке экрана «Экран.bat» — он появится здесь сам "
-                          + "через пару секунд. Если сеть не пропускает автопоиск, введите IP экрана сверху."
-                }
-                // модель — число экранов, а не сам список: при каждом обновлении состояния
-                // карточки и предпросмотр не пересоздаются, анимации не перезапускаются
-                Repeater {
-                    model: root.screens.length
-                    Rectangle {
-                        id: card
-                        readonly property var s: root.screens[index] || ({})
-                        visible: root.group === "" || s.group === root.group
-                        width: 452; height: col.implicitHeight + 32
-                        radius: 16; color: root.panel
-                        border.color: s.online ? root.line : "#4A2A26"
-                        ColumnLayout {
-                            id: col
-                            x: 16; y: 16; width: parent.width - 32
-                            spacing: 12
-                            // предпросмотр
-                            Rectangle {
-                                Layout.preferredWidth: 420; Layout.preferredHeight: 210
-                                radius: 8; color: "#000000"; clip: true
-                                Scr.Main {
-                                    anchors.fill: parent
-                                    objectName: "preview"
-                                    interactive: false
-                                    view: card.s.view
-                                }
+        RowLayout {
+            Layout.fillWidth: true; Layout.fillHeight: true
+            spacing: 18
+            // ---------- экраны ----------
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                contentWidth: availableWidth
+                Flow {
+                    width: parent.width
+                    spacing: 18
+                    Text {
+                        visible: root.screens.length === 0
+                        width: 700
+                        color: root.muted; font.pixelSize: 16; wrapMode: Text.WordWrap
+                        text: "Экранов пока нет. Запустите на ноутбуке экрана «Экран.bat» — он появится здесь сам "
+                              + "через пару секунд. Если сеть не пропускает автопоиск, введите IP экрана сверху."
+                    }
+                    // модель — число экранов, а не сам список: при каждом обновлении состояния
+                    // карточки и предпросмотр не пересоздаются, анимации не перезапускаются
+                    Repeater {
+                        model: root.screens.length
+                        Rectangle {
+                            id: card
+                            readonly property var s: root.screens[index] || ({})
+                            visible: root.group === "" || s.group === root.group
+                            width: 452; height: col.implicitHeight + 32
+                            radius: 16; color: root.panel
+                            border.color: s.online ? root.line : "#4A2A26"
+                            ColumnLayout {
+                                id: col
+                                x: 16; y: 16; width: parent.width - 32
+                                spacing: 12
+                                // предпросмотр
                                 Rectangle {
-                                    visible: !card.s.online
-                                    anchors.fill: parent; color: "#B0000000"
-                                    Text { anchors.centerIn: parent; text: "НЕТ СВЯЗИ"; color: root.red
-                                           font.family: root.head; font.pixelSize: 24 }
-                                }
-                            }
-                            // название: щелчок — переименовать
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Rectangle { width: 10; height: 10; radius: 5
-                                            color: card.s.online ? (card.s.connected ? root.lime : "#FFB21A") : root.red }
-                                Text {
-                                    id: nameLbl
-                                    visible: !nameEdit.visible
-                                    text: card.s.name + "  ✎"; color: root.ecru; font.family: root.head; font.pixelSize: 20
-                                    Layout.fillWidth: true; elide: Text.ElideRight
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor
-                                                onClicked: { nameEdit.text = card.s.name; nameEdit.visible = true; nameEdit.forceActiveFocus(); nameEdit.selectAll() } }
-                                }
-                                Field {
-                                    id: nameEdit
-                                    visible: false
-                                    Layout.fillWidth: true
-                                    placeholderText: "Название экрана"
-                                    onAccepted: { if (text.trim()) control.rename(card.s.addr, text.trim()); visible = false }
-                                    onActiveFocusChanged: if (!activeFocus) visible = false
-                                    Keys.onEscapePressed: visible = false
-                                }
-                                Text { text: card.s.addr; color: root.muted; font.pixelSize: 12 }
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Text { text: "Группа:"; color: root.muted; font.pixelSize: 13 }
-                                Field {
-                                    id: grp
-                                    Layout.preferredWidth: 150
-                                    placeholderText: "без группы"
-                                    text: card.s.group || ""
-                                    onAccepted: { control.setGroup(card.s.addr, text); focus = false }
-                                    onEditingFinished: if (text !== (card.s.group || "")) control.setGroup(card.s.addr, text)
-                                }
-                                Text { text: "Сборщик:"; color: root.muted; font.pixelSize: 13 }
-                                ComboBox {
-                                    id: colBox
-                                    Layout.fillWidth: true
-                                    model: root.collectors.map(function(c) { return c.name + "  (" + c.url.replace("ws://", "") + ")" })
-                                    displayText: card.s.connected ? (card.s.node || "?")
-                                                                  : ("нет связи: " + (card.s.collector || "").replace("ws://", ""))
-                                    onActivated: function(i) { control.setCollector(card.s.addr, root.collectors[i].url) }
-                                    background: Rectangle { radius: 10; color: "#16181A"; border.color: root.line }
-                                    contentItem: Text { leftPadding: 12; text: colBox.displayText; color: root.ecru
-                                                        font.pixelSize: 13; verticalAlignment: Text.AlignVCenter
-                                                        elide: Text.ElideRight }
-                                }
-                            }
-                            Flow {
-                                Layout.fillWidth: true
-                                spacing: 8
-                                Repeater {
-                                    model: root.widgets
-                                    Pill {
-                                        label: modelData[1]
-                                        active: modelData[0] === "live" ? card.s.override === "" : card.s.override === modelData[0]
-                                        onClicked: control.show(card.s.addr, modelData[0], "")
+                                    Layout.preferredWidth: 420; Layout.preferredHeight: 210
+                                    radius: 8; color: "#000000"; clip: true
+                                    Scr.Main {
+                                        anchors.fill: parent
+                                        objectName: "preview"
+                                        interactive: false
+                                        view: card.s.view
+                                    }
+                                    Rectangle {
+                                        visible: !card.s.online
+                                        anchors.fill: parent; color: "#B0000000"
+                                        Text { anchors.centerIn: parent; text: "НЕТ СВЯЗИ"; color: root.red
+                                               font.family: root.head; font.pixelSize: 24 }
                                     }
                                 }
-                                Pill { label: "Логотипы"; active: card.s.override === "item" && card.s.view && card.s.view.mode === "slider"
-                                       onClicked: control.showLogos(card.s.addr) }
-                                Pill { label: "Медиа…"; active: card.s.override === "media"
-                                       onClicked: mediaPop.openFor(card.s.addr, card.s.name) }
-                                Pill { label: "Программа" + ((card.s.program && card.s.program.queue.length) ? " · " + card.s.program.queue.length : "")
-                                       active: card.s.origin === "queue" || card.s.origin === "main" || (card.s.override === "item" && !(card.s.view && card.s.view.mode === "slider"))
-                                       onClicked: progPop.openFor(card.s.addr, card.s.name, card.s.program) }
-                                Pill { label: "Расписание" + ((card.s.schedule || []).length ? " · " + card.s.schedule.length : "")
-                                       onClicked: schedPop.openFor(card.s.addr, card.s.name, card.s.schedule) }
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Field {
-                                    id: txt
+                                // название: щелчок — переименовать
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    placeholderText: "Текст на этот экран"
-                                    onAccepted: txtBtn.clicked()
+                                    Rectangle { width: 10; height: 10; radius: 5
+                                                color: card.s.online ? (card.s.connected ? root.lime : "#FFB21A") : root.red }
+                                    Text {
+                                        id: nameLbl
+                                        visible: !nameEdit.visible
+                                        text: card.s.name + "  ✎"; color: root.ecru; font.family: root.head; font.pixelSize: 20
+                                        Layout.fillWidth: true; elide: Text.ElideRight
+                                        MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor
+                                                    onClicked: { nameEdit.text = card.s.name; nameEdit.visible = true; nameEdit.forceActiveFocus(); nameEdit.selectAll() } }
+                                    }
+                                    Field {
+                                        id: nameEdit
+                                        visible: false
+                                        Layout.fillWidth: true
+                                        placeholderText: "Название экрана"
+                                        onAccepted: { if (text.trim()) control.rename(card.s.addr, text.trim()); visible = false }
+                                        onActiveFocusChanged: if (!activeFocus) visible = false
+                                        Keys.onEscapePressed: visible = false
+                                    }
+                                    Text { text: card.s.addr; color: root.muted; font.pixelSize: 12 }
                                 }
-                                Pill { id: txtBtn; label: "Текст"; active: card.s.override === "text"
-                                       onClicked: if (txt.text) control.show(card.s.addr, "text", txt.text) }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text { text: "Группа:"; color: root.muted; font.pixelSize: 13 }
+                                    Field {
+                                        id: grp
+                                        Layout.preferredWidth: 150
+                                        placeholderText: "без группы"
+                                        text: card.s.group || ""
+                                        onAccepted: { control.setGroup(card.s.addr, text); focus = false }
+                                        onEditingFinished: if (text !== (card.s.group || "")) control.setGroup(card.s.addr, text)
+                                    }
+                                    Text { text: "Сборщик:"; color: root.muted; font.pixelSize: 13 }
+                                    ComboBox {
+                                        id: colBox
+                                        Layout.fillWidth: true
+                                        model: root.collectors.map(function(c) { return c.name + "  (" + c.url.replace("ws://", "") + ")" })
+                                        displayText: card.s.connected ? (card.s.node || "?")
+                                                                      : ("нет связи: " + (card.s.collector || "").replace("ws://", ""))
+                                        onActivated: function(i) { control.setCollector(card.s.addr, root.collectors[i].url) }
+                                        background: Rectangle { radius: 10; color: "#16181A"; border.color: root.line }
+                                        contentItem: Text { leftPadding: 12; text: colBox.displayText; color: root.ecru
+                                                            font.pixelSize: 13; verticalAlignment: Text.AlignVCenter
+                                                            elide: Text.ElideRight }
+                                    }
+                                }
+                                Flow {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    Repeater {
+                                        model: root.widgets
+                                        Pill {
+                                            label: modelData[1]
+                                            active: modelData[0] === "live" ? card.s.override === "" : card.s.override === modelData[0]
+                                            onClicked: control.show(card.s.addr, modelData[0], "")
+                                        }
+                                    }
+                                    Pill { label: "Логотипы"; active: card.s.override === "item" && card.s.view && card.s.view.mode === "slider"
+                                           onClicked: control.showLogos(card.s.addr) }
+                                    Pill { label: "Медиа…"; active: card.s.override === "media"
+                                           onClicked: mediaPop.openFor(card.s.addr, card.s.name) }
+                                    Pill { label: "Программа" + ((card.s.program && card.s.program.queue.length) ? " · " + card.s.program.queue.length : "")
+                                           active: card.s.origin === "queue" || card.s.origin === "main" || (card.s.override === "item" && !(card.s.view && card.s.view.mode === "slider"))
+                                           onClicked: progPop.openFor(card.s.addr, card.s.name, card.s.program) }
+                                    Pill { label: "Расписание" + ((card.s.schedule || []).length ? " · " + card.s.schedule.length : "")
+                                           onClicked: schedPop.openFor(card.s.addr, card.s.name, card.s.schedule) }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Field {
+                                        id: txt
+                                        Layout.fillWidth: true
+                                        placeholderText: "Текст на этот экран"
+                                        onAccepted: txtBtn.clicked()
+                                    }
+                                    Pill { id: txtBtn; label: "Текст"; active: card.s.override === "text"
+                                           onClicked: if (txt.text) control.show(card.s.addr, "text", txt.text) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------- рекомендации оператору ----------
+            Rectangle {
+                Layout.preferredWidth: 400; Layout.fillHeight: true
+                radius: 14; color: root.panel
+                ColumnLayout {
+                    anchors.fill: parent; anchors.margins: 14; spacing: 10
+                    RowLayout {
+                        Text { text: "РЕКОМЕНДАЦИИ"; color: root.ecru; font.family: root.head; font.pixelSize: 18 }
+                        Rectangle { visible: root.recs.length > 0; width: 26; height: 22; radius: 11; color: root.lime
+                                    Text { anchors.centerIn: parent; text: root.recs.length; color: "#16181A"; font.pixelSize: 12; font.weight: Font.Bold } }
+                        Item { Layout.fillWidth: true }
+                    }
+                    RowLayout {
+                        Text { text: "Куда:"; color: root.muted; font.pixelSize: 13 }
+                        DarkCombo {
+                            Layout.fillWidth: true
+                            model: root.recTargets.map(function(t) { return t[0] })
+                            displayText: (root.recTargets.find(function(t) { return t[1] === root.recTargetEff }) || ["—"])[0]
+                            onActivated: function(i) { root.recTarget = root.recTargets[i][1] }
+                        }
+                    }
+                    Text { visible: root.recs.length === 0; Layout.fillWidth: true; wrapMode: Text.WordWrap
+                           color: root.muted; font.pixelSize: 13
+                           text: "Здесь появится подсказка, когда закончится круг попыток или высота в секторе, придут результаты забега или пройдут все забеги вида. Можно сразу показать, поставить в очередь или скрыть." }
+                    ListView {
+                        Layout.fillWidth: true; Layout.fillHeight: true
+                        clip: true; spacing: 8
+                        model: root.recs
+                        delegate: Rectangle {
+                            width: ListView.view.width; height: rc.implicitHeight + 20; radius: 10; color: "#16181A"
+                            border.color: index === 0 ? root.lime : root.line
+                            ColumnLayout {
+                                id: rc
+                                x: 10; y: 10; width: parent.width - 20; spacing: 6
+                                Text { text: modelData.time + "  ·  " + modelData.source; color: root.muted; font.pixelSize: 11 }
+                                Text { text: modelData.text; color: root.ecru; font.pixelSize: 14; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                RowLayout {
+                                    spacing: 6
+                                    Pill { height: 30; label: "Показать"; onClicked: control.recAction(modelData.id, "show", root.recTargetEff) }
+                                    Pill { height: 30; label: "В очередь"; onClicked: control.recAction(modelData.id, "queue", root.recTargetEff) }
+                                    Item { Layout.fillWidth: true }
+                                    Pill { height: 30; width: 40; label: "✕"; danger: true; onClicked: control.recAction(modelData.id, "dismiss", "") }
+                                }
                             }
                         }
                     }

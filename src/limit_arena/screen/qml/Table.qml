@@ -102,15 +102,16 @@ Item {
                                 Text { anchors.centerIn: parent; text: val; color: "#000000"; font.family: theme.font
                                        font.pixelSize: (val.length > 1 ? 36 : 44) * t.v }
                             }
-                            // фамилия + инициал
-                            Text {
+                            // фамилия + инициал: высота букв одна у всех, длинное — сужаем интервал и ширину букв
+                            FitText {
                                 visible: c.kind === "name"
                                 anchors.verticalCenter: parent.verticalCenter
-                                x: 18 * t.v; width: parent.width - 24 * t.v
-                                textFormat: Text.StyledText
-                                text: (rowItem.r.surname || "") + (rowItem.r.initial ? " <font color='#9A9A9A'>" + rowItem.r.initial + "</font>" : "")
-                                color: theme.text; font.family: theme.font; font.pixelSize: 50 * t.v
-                                fontSizeMode: Text.HorizontalFit; minimumPixelSize: 30 * t.v; elide: Text.ElideRight
+                                x: 18 * t.v
+                                maxWidth: parent.width - 24 * t.v
+                                family: theme.font; size: 50 * t.v; color: theme.text
+                                text: (rowItem.r.surname || "") + (rowItem.r.initial ? " " + rowItem.r.initial : "")
+                                richPrefix: rowItem.r.surname || ""
+                                tailColor: "#9A9A9A"
                             }
                             // команда / регион
                             Rectangle {
@@ -141,11 +142,10 @@ Item {
                                                      : (c.align === "center" ? Text.AlignHCenter : Text.AlignLeft)
                                 text: val
                                 font.family: theme.font
-                                font.pixelSize: (c.kind === "result" ? 54 : (c.kind === "attempt" || c.kind === "early" ? 36 : 42)) * t.v
+                                font.pixelSize: (c.kind === "result" ? 54 : (c.kind === "attempt" ? 36 : 42)) * t.v
                                 fontSizeMode: Text.HorizontalFit; minimumPixelSize: 20 * t.v
                                 color: {
                                     if (c.kind === "result") return rowItem.r.resultRed ? theme.red : theme.accent;
-                                    if (c.kind === "early") return theme.text2;     // неудачи на прошлых высотах — справочно
                                     if (c.kind === "attempt") {
                                         if (rowItem.r[c.key + "Best"]) return theme.accent;
                                         if (val.indexOf("X") >= 0 && val.indexOf("O") < 0) return theme.red;

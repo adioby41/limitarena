@@ -48,6 +48,9 @@ class ControlCore:
         self.col_models: dict = {}                # url -> ScreenModel
         self._col_tasks: dict[str, asyncio.Task] = {}
         self.manual_collectors: set[str] = set()
+        # рекомендации оператору (recommend.py): новые сверху, не больше 60
+        self.recs: list[dict] = []
+        self._rec_seen: dict[str, set] = {}
 
     # ---------- запуск ----------
     def start_media_server(self) -> None:
@@ -139,9 +142,11 @@ class ControlCore:
                     m.connected = True
                     async for raw in ws:
                         try:
-                            m.apply(json.loads(raw))
+                            msg = json.loads(raw)
                         except ValueError:
                             continue
+                        m.apply(msg)
+                        self._recommend(url, m, silent=msg.get("type") == "snapshot")
                         self.version += 1
             except (OSError, asyncio.TimeoutError, websockets.exceptions.WebSocketException) as e:
                 log.debug("collector %s: %s", url, e)
@@ -151,6 +156,29 @@ class ControlCore:
                 self.col_models.pop(url, None)
                 self.version += 1
                 return
+
+    def _recommend(self, url: str, m, silent: bool = False) -> None:
+        """Снимок при подключении — это прошлое: запоминаем, но не предлагаем."""
+        from .recommend import scan
+        name = next((c["name"] for c in self.collectors() if c["url"] == url), "") or m.node or url
+        new = scan(url, name, m, self._rec_seen.setdefault(url, set()))
+        if silent or not new:
+            return
+        now = time.time()
+        for r in new:
+            r["at"] = now
+            log.info("рекомендация: %s", r["text"])
+        self.recs = (list(reversed(new)) + self.recs)[:60]
+
+    def dismiss(self, rec_id: str) -> None:
+        self.recs = [r for r in self.recs if r["id"] != rec_id]
+        self.version += 1
+
+    def queue_add(self, addr: str, item: dict) -> None:
+        """Добавить пункт в конец очереди экрана, не трогая остальное в его программе."""
+        prog = (self.screens.get(addr) or {}).get("program") or {}
+        q = [dict(x) for x in prog.get("queue") or []] + [item]
+        self.set_program(addr, prog.get("main") or {"what": "live"}, q, bool(prog.get("loop")))
 
     def catalog(self) -> list[dict]:
         """[{url, name, kind, events: [{event_no, round, name, heats, results}]}] — что можно вывести."""

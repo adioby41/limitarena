@@ -164,15 +164,12 @@ def field_table(m: ScreenModel, ev, rnd) -> dict | None:
     rest = [{**a, "bib": bib, "place": "", "best": ""} for bib, a in ros.items() if str(bib) not in seen]
     rows = []
     if vertical:
-        # высот бывает 10–15: видны последние 8, раньше — одной колонкой «ранее» (сколько неудач до них)
-        allh = sorted({v["height"] for v in d.get("vertical", []) if str(v["event_no"]) == str(ev)
-                       and str(v["round"]) == str(rnd)}, key=lambda x: _float(x) or 0)
-        hts, early = allh[-8:], allh[:-8]
+        # высот бывает 10–15: видны последние 9; у кого все прыжки раньше — только место и результат
+        hts = sorted({v["height"] for v in d.get("vertical", []) if str(v["event_no"]) == str(ev)
+                      and str(v["round"]) == str(rnd)}, key=lambda x: _float(x) or 0)[-9:]
         cols = [{"key": "place", "label": "", "w": 6, "kind": "place"},
-                {"key": "name", "label": "", "w": 27, "kind": "name"},
+                {"key": "name", "label": "", "w": 28, "kind": "name"},
                 {"key": "team", "label": "", "w": 8, "kind": "team"}]
-        if early:
-            cols.append({"key": "early", "label": f"до {hts[0]}", "w": 7, "align": "center", "kind": "early"})
         cols += [{"key": f"a{i}", "label": h, "w": 6, "align": "center", "kind": "attempt"} for i, h in enumerate(hts)]
         cols.append({"key": "result", "label": "", "w": 10, "align": "right", "kind": "result"})
         for a in ranked + rest:
@@ -181,10 +178,6 @@ def field_table(m: ScreenModel, ev, rnd) -> dict | None:
             best = a.get("best") or ("NM" if marks else "")
             c = _cells({**_person(a.get("name") or "", a.get("team") or ""), "place": str(a["place"]),
                         "status": best == "NM"}, best)
-            if early:
-                done = [marks[h] for h in early if h in marks]
-                miss = sum(m.count("X") for m in done)
-                c["early"] = ("" if not done else (f"{miss}X" if miss else "O"))
             for i, h in enumerate(hts):
                 c[f"a{i}"] = marks.get(h, "")
             rows.append(c)
