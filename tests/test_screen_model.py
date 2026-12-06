@@ -1,0 +1,125 @@
+"""Модель экрана на реальных записях 06.12.2026 (сектор и фотофиниш)."""
+import json
+from pathlib import Path
+
+from limit_arena.collector import demo
+from limit_arena.collector.app import Collector, Config
+from limit_arena.collector.rawlog import read_records
+from limit_arena.screen.model import ScreenModel
+
+FIX = Path(__file__).parent / "fixtures" / "lynx"
+
+
+def replay(tmp_path, kind, pairs, on_step=None):
+    """Каналы по реальному времени -> Сборщик -> модель экрана (как по сети)."""
+    col = Collector(Config(home=tmp_path, kind=kind, raw=False))
+    m = ScreenModel()
+    m.apply(json.loads(col.snapshot_msg()), now=0)
+    m.connected = True
+    recs = [(t, ch, c) for ch, path in pairs for t, c in read_records(FIX / path, absolute=True)]
+    for t, ch, data in sorted(recs, key=lambda r: r[0]):
+        items = col.feed(ch, data)
+        if items:
+            m.apply({"type": "delta", "items": items}, now=t)
+        if on_step:
+            on_step(t, m)
+    return m
+
+
+def test_field_timer_then_result_on_screen(tmp_path):
+    seen = []
+
+    def step(t, m):
+        v = m.view(now=t)
+        if v["mode"] == "field" and v["name"] == "Софья Сучкова" and v["attempt"] == 1:
+            st = (v["slot"], v["timerText"], v["result"], v["wind"])
+            if not seen or seen[-1] != st:
+                seen.append(st)
+
+    replay(tmp_path, "field", [("results", "2026-12-06_sector1_hj_lj_women_results.raw"),
+                               ("timer", "2026-12-06_sector1_hj_lj_women_timer.raw")], step)
+    slots = [s[0] for s in seen]
+    assert slots.index("timer") < slots.index("result")
+    assert ("timer", "1:00", "", "") in seen
+    assert seen[-1] == ("result", "", "8.20", "+0.3")
+
+
+def test_field_high_jump_view(tmp_path):
+    views = []
+
+    def step(t, m):
+        v = m.view(now=t)
+        if v["mode"] == "field" and v["subtype"] == "jump_v":
+            views.append(v)
+
+    replay(tmp_path, "field", [("results", "2026-12-06_sector1_hj_lj_women_results.raw"),
+                               ("timer", "2026-12-06_sector1_hj_lj_women_timer.raw")], step)
+    assert all(v["height"] for v in views)                   # высота всегда на экране
+    done = [v for v in views if v["slot"] == "result"]
+    assert done and {v["markLabel"] for v in done} <= {"ВЗЯТА", "НЕУДАЧА", "ПРОПУСК"}
+    pav = [v for v in views if v["name"] == "Павел Селиверстов"][-1]
+    assert [h["height"] for h in pav["heights"]][:3] == ["1.00", "1.05", "1.10"]
+
+
+def test_finish_statuses_last_and_no_negative_clock(tmp_path):
+    modes = []
+
+    def step(t, m):
+        v = m.view(now=t)
+        modes.append(v["mode"])
+
+    m = replay(tmp_path, "finish", [("results", "2026-12-06_finish_two_boards_results.raw"),
+                                    ("timer", "2026-12-06_finish_two_boards_timer.raw")], step)
+    assert "clock" not in modes                              # «-7:47.6» не показывается
+    v = m.view(now=10**10)
+    assert v["mode"] == "results" and v["eventName"] == "Бег 60 Девушки U18"
+    assert [(r["place"], r["bib"], r["status"]) for r in v["rows"]][0] == ("1", "217", "")
+    assert [r["status"] for r in v["rows"]][-2:] == ["ДК", "ФС"]
+
+
+def test_finish_clock_runs_then_stops_then_results(tmp_path):
+    col = Collector(Config(home=tmp_path, kind="finish", raw=False))
+    m = ScreenModel()
+    m.apply(json.loads(col.snapshot_msg()), now=0)
+    m.connected = True
+
+    def feed(ch, text, t):
+        items = col.feed(ch, text.encode("utf-16le"))
+        m.apply({"type": "delta", "items": items}, now=t)
+
+    start = [{"lane": 4, "bib": "301", "name": "ПЕТРОВ", "team": "Минск"}]
+    feed("results", demo.finish_page("Starts", "ПРЕДВАРИТЕЛЬНЫЕ", "100 м", "", 1, 1, 1, start), 1.0)
+    assert m.view(now=1.0)["mode"] == "start"
+    feed("timer", demo.finish_time("0.1"), 2.0)
+    feed("timer", demo.finish_time("5.3"), 7.2)
+    v = m.view(now=7.3)
+    assert v["mode"] == "clock" and v["clockText"] == "5.3"
+    assert m.view(now=9.0)["mode"] == "start"                 # кадров нет > 1 с — часы встали
+    res = [dict(start[0], place=1, time="10.21")]
+    feed("results", demo.finish_page("Results", "ОФИЦИАЛЬНЫЕ", "100 м", "+1.2", 1, 1, 1, res), 12.0)
+    v = m.view(now=12.0)
+    assert v["mode"] == "results" and v["official"] and v["wind"] == "+1.2"
+    assert v["rows"][0]["time"] == "10.21"
+
+
+def test_championship_last_official(tmp_path):
+    col = Collector(Config(home=tmp_path, kind="finish", raw=False))
+    m = ScreenModel()
+    m.apply(json.loads(col.snapshot_msg()), now=0)
+    items = col.feed("results", (FIX / "chrb2026_finishlynx_results_stream.bin").read_bytes())
+    m.apply({"type": "delta", "items": items}, now=1)
+    v = m.view(now=1)
+    assert v["mode"] == "results" and v["official"] and v["eventName"] == "Бег 400 шт Мужчины"
+    assert [r["time"] for r in v["rows"][:2]] == ["52.01", "56.00"]
+
+
+def test_connection_lost_hides_running_clock(tmp_path):
+    col = Collector(Config(home=tmp_path, kind="finish", raw=False))
+    m = ScreenModel()
+    m.apply(json.loads(col.snapshot_msg()), now=0)
+    m.connected = True
+    m.apply({"type": "delta", "items": col.feed("timer", demo.finish_time("3.4").encode("utf-16le"))}, now=1)
+    assert m.view(now=1.2)["mode"] == "clock"
+    m.connected = False
+    v = m.view(now=1.2)
+    assert v["mode"] != "clock" and v["clockText"] == ""

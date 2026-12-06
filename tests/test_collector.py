@@ -62,7 +62,7 @@ def test_full_demo_counts(tmp_path):
     assert best["154"] == "7.82"
     ev = {e["event_no"]: e for e in snap["events"]}
     assert ev["12"]["official"] == 1 and ev["15"]["subtype"] == "throw" and ev["20"]["subtype"] == "jump_v"
-    assert c.state.timer == "0:02"
+    assert c.state.timer == "0"                      # как в FieldLynx: 0 — таймер остановлен
 
 
 def test_restart_keeps_data(tmp_path):

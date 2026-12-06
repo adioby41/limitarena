@@ -1,12 +1,13 @@
 [project]
 name = "limit-arena"
-version = "0.2.0"
+version = "0.3.0"
 description = "LIMIT Арена — сбор и вывод результатов FinishLynx / FieldLynx"
 requires-python = ">=3.12"
 dependencies = ["websockets>=12"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+screen = ["PySide6-Essentials>=6.8,<6.9"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

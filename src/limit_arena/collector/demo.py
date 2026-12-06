@@ -72,8 +72,11 @@ def scenario(enc: str = "utf-16le", fast: bool = False) -> Iterator[Step]:
         for i, (bib, nm, team) in enumerate(ATHLETES):
             yield res(results_page("UNOFFICIAL", "Прыжок в длину", 12, 1, 1,
                                    [("", att, bib, nm, team, "", "")]))
-            for s in range(10, 0, -2):
-                yield tick(f"0:{s:02d}")
+            # как в записи FieldLynx: "1:00", затем "59", "58"…; "0" — таймер остановлен
+            yield tick("1:00")
+            for s in range(59, 49, -1):
+                yield tick(str(s))
+            yield tick("0")
             mark = lj[bib][att - 1]
             wind = winds[(att + i) % 3] if mark not in ("X", "-") else ""
             if mark not in ("X", "-") and mark > best.get(bib, ""):
