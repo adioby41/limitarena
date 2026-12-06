@@ -16,7 +16,7 @@ import logging
 import queue
 import time
 
-from PySide6.QtCore import QRect, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer
 from PySide6.QtGui import QWindow, QGuiApplication
 
 from .bridge import ScreenView, make_view
@@ -25,6 +25,19 @@ from .model import ScreenModel
 from .power import keep_awake
 
 log = logging.getLogger("screen")
+
+
+class _KeyFilter(QObject):
+    """Клавиша T в окне предпросмотра — поверх окон / обычное окно."""
+    def __init__(self, cb) -> None:
+        super().__init__()
+        self.cb = cb
+
+    def eventFilter(self, obj, ev) -> bool:
+        if ev.type() == QEvent.KeyPress and ev.key() in (Qt.Key_T, 1045):   # T и русская Е на той же клавише
+            self.cb()
+            return True
+        return False
 
 
 def _ver() -> str:
@@ -38,7 +51,7 @@ class ScreenApp:
                  background: str, preview: bool | None, demo: str | None,
                  control_port: int | None = None, ident=None, on_settings=None,
                  cache_dir=None, schedule_items=None, program=None,
-                 profile: str = "", profiles: dict | None = None) -> None:
+                 profile: str = "", profiles: dict | None = None, pv_on_top: bool = True) -> None:
         # мероприятие: у каждого свои программа и расписание экрана (хранятся в настройках экрана)
         self.profile = profile or ""
         self.profiles: dict = dict(profiles or {})
@@ -100,6 +113,11 @@ class ScreenApp:
             k = 640 / base_w if layout == "compact" else 0.4
             self.pv.resize(int(base_w * k), int(base_h * k))
             self.pv.setScreen(QGuiApplication.primaryScreen())
+            # поверх остальных окон (клавиша T в окне — вкл/выкл, выбор запоминается)
+            self.pv_on_top = bool(pv_on_top)
+            self._apply_pv_flags()
+            self._pv_filter = _KeyFilter(self._toggle_pv_on_top)
+            self.pv.installEventFilter(self._pv_filter)
             self.pv.show()
 
         self._place()
@@ -113,6 +131,22 @@ class ScreenApp:
         self.client.start()
         log.info("screen: mode=%s layout=%s monitor=%s geometry=%s keep_awake=%s",
                  mode, layout, monitor, geometry, keep_awake())
+
+    # ---------- предпросмотр ----------
+    def _apply_pv_flags(self) -> None:
+        f = Qt.Window | (Qt.WindowStaysOnTopHint if self.pv_on_top else Qt.Widget)
+        self.pv.setFlags(f)
+        state = "поверх окон" if self.pv_on_top else "обычное окно"
+        self.pv.setTitle(f"LIMIT Экран v{_ver()} — предпросмотр · {state} (T)")
+
+    def _toggle_pv_on_top(self) -> None:
+        self.pv_on_top = not self.pv_on_top
+        visible = self.pv.isVisible()
+        self._apply_pv_flags()
+        if visible:
+            self.pv.show()
+        self.on_settings(preview_on_top=self.pv_on_top)
+        log.info("предпросмотр: %s", "поверх окон" if self.pv_on_top else "обычное окно")
 
     # ---------- мониторы ----------
     @staticmethod
@@ -209,7 +243,8 @@ class ScreenApp:
         self.sv.set_data(view)
         if self.pv is not None and changed:
             state = "на связи" if self.model.connected else "нет связи со Сборщиком"
-            self.pv.setTitle(f"LIMIT Экран v{_ver()} — предпросмотр · {self.model.node or '—'} · {state}")
+            top = "поверх окон" if self.pv_on_top else "обычное окно"
+            self.pv.setTitle(f"LIMIT Экран v{_ver()} — {self.model.node or '—'} · {state} · {top} (T)")
 
     # ---------- программа: таблицы, слайдер, очередь ----------
     def _model_for(self, src: str | None) -> ScreenModel | None:

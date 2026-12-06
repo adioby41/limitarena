@@ -16,7 +16,14 @@ Item {
     clip: true
     height: visibleRows * step
     property int pos: 0
-    onRowsChanged: { pos = 0; col.y = 0; col.opacity = 1; ticker.restart() }
+    property string resetKey: ""            // другой забег / вид — с начала; новая строка в том же — продолжить
+    onResetKeyChanged: { pos = 0; col.y = 0; col.opacity = 1; ticker.restart() }
+    onRowsChanged: {
+        var maxPos = Math.max(0, rows.length - visibleRows);
+        if (pos > maxPos) { pos = maxPos; col.y = -pos * step; }   // список стал короче — не уезжать в пустоту
+        col.opacity = 1;
+        if (!ticker.running && scrolling) ticker.restart();
+    }
 
     Column {
         id: col

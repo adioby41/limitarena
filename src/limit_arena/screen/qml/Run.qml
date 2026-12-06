@@ -67,7 +67,7 @@ Item {
     ScrollList {
         visible: w.mode === "start"
         x: 10 * u; y: 34 * u; width: 316 * u
-        theme: w.theme; lane: true; visibleRows: 3
+        theme: w.theme; lane: true; visibleRows: 3; resetKey: w.heatKey + "|start"
         rows: w.mode === "start" ? w.rows : []
     }
 
@@ -110,7 +110,7 @@ Item {
         }
         ScrollList {
             x: 10 * u; y: (w.winner ? 78 : 34) * u; width: 316 * u
-            theme: w.theme; visibleRows: w.winner ? 2 : 3
+            theme: w.theme; visibleRows: w.winner ? 2 : 3; resetKey: w.heatKey + "|res"
             rows: w.mode === "results" ? (w.winner ? w.rows.slice(1) : w.rows) : []
         }
     }
@@ -131,7 +131,7 @@ Item {
         }
         ScrollList {                                 // 2-я строка: 2, 3, 4… по очереди
             x: 10 * u; y: 78 * u; width: 316 * u
-            theme: w.theme; visibleRows: 1
+            theme: w.theme; visibleRows: 1; resetKey: w.heatKey + "|chase"
             rows: w.mode === "chase" && w.winner ? w.rows.slice(1) : []
         }
         RollClock {                                  // 3-я строка: время забега идёт

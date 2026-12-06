@@ -99,7 +99,7 @@ def main(argv: list[str] | None = None) -> None:
               control_port=control_port, ident={"id": settings["id"], "name": name, "group": settings.get("group", "")},
               on_settings=save, cache_dir=home / "cache", schedule_items=settings.get("schedule"),
               program=settings.get("program"), profile=settings.get("profile", ""),
-              profiles=settings.get("profiles") or {})
+              profiles=settings.get("profiles") or {}, pv_on_top=settings.get("preview_on_top", True))
     sys.exit(app.exec())
 
 

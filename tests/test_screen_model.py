@@ -103,6 +103,8 @@ def test_finish_clock_runs_then_stops_then_results(tmp_path):
     v = m.view(now=12.0)
     assert v["mode"] == "finish" and v["rows"][0]["surname"] == "ПЕТРОВ"   # сначала победитель забега
     v = m.view(now=19.0)
+    assert v["mode"] == "finish"                                          # победитель держится 10 с
+    v = m.view(now=22.5)
     assert v["mode"] == "results" and v["official"] and v["wind"] == "+1.2"
     assert v["rows"][0]["time"] == "10.21"
 
@@ -113,7 +115,8 @@ def test_championship_last_official(tmp_path):
     m.apply(json.loads(col.snapshot_msg()), now=0)
     items = col.feed("results", (FIX / "chrb2026_finishlynx_results_stream.bin").read_bytes())
     m.apply({"type": "delta", "items": items}, now=1)
-    v = m.view(now=1)
+    assert m.view(now=1)["mode"] == "finish"                     # сначала победитель 10 с
+    v = m.view(now=12)
     assert v["mode"] == "results" and v["official"] and v["eventName"] == "Бег 400 шт · Мужчины"
     assert [r["time"] for r in v["rows"][:2]] == ["52.01", "56.00"]
 

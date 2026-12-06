@@ -489,12 +489,16 @@ class ScreenModel:
         only_winner = (heat and heat["kind"] == "results" and len(rows) == 1 and rows[0]["place"] == "1")
         long_race = bool(heat) and event_distance(heat["name"]) > LONG_RACE_M
         first_at = None
-        if results_fresh and rows and rows[0]["place"] == "1":
+        if results_fresh and rows and rows[0]["place"] == "1" and \
+                (heat["event_no"], heat["round"], heat["heat"]) in self._winner_seen:
             hk = (heat["event_no"], heat["round"], heat["heat"])
             first_at = self._winner_seen.setdefault(hk, now)
         if results_fresh and long_race and running and first_at is not None:
             # длинная дистанция, бегут ещё: 10 с победитель, затем «погоня»
             mode = "finish" if now - first_at <= WINNER_SEC else "chase"
+        elif (results_fresh and first_at is not None and now - first_at <= WINNER_SEC
+              and not long_race):
+            mode = "finish"                    # первый финишировал — победитель крупно 10 с
         elif results_fresh and only_winner:
             mode = "finish"                    # оценён пока только победитель — его карточка
         elif (results_fresh and self.clock_started_at > 0 and now - self.heat_at <= FINISH_SEC
