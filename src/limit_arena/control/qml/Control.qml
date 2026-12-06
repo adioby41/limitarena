@@ -128,11 +128,13 @@ Rectangle {
                     text: "Экранов пока нет. Запустите на ноутбуке экрана «Экран.bat» — он появится здесь сам "
                           + "через пару секунд. Если сеть не пропускает автопоиск, введите IP экрана сверху."
                 }
+                // модель — число экранов, а не сам список: при каждом обновлении состояния
+                // карточки и предпросмотр не пересоздаются, анимации не перезапускаются
                 Repeater {
-                    model: root.screens
+                    model: root.screens.length
                     Rectangle {
                         id: card
-                        readonly property var s: modelData
+                        readonly property var s: root.screens[index] || ({})
                         width: 452; height: col.implicitHeight + 32
                         radius: 16; color: root.panel
                         border.color: s.online ? root.line : "#4A2A26"
@@ -146,6 +148,7 @@ Rectangle {
                                 radius: 8; color: "#000000"; clip: true
                                 Scr.Main {
                                     anchors.fill: parent
+                                    objectName: "preview"
                                     interactive: false
                                     view: card.s.view
                                 }
