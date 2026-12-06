@@ -15,7 +15,7 @@ from pathlib import Path
 
 import websockets
 
-from ..lynx.fieldlynx import FieldLynxAssembler
+from ..lynx.fieldlynx import FieldLynxAssembler, ResultsPage
 from ..lynx.finishlynx import FinishLynxAssembler
 from ..lynx.stream import LynxStreamParser
 from . import demo as demo_mod
@@ -68,7 +68,8 @@ class Collector:
         state_cls = FinishState if cfg.kind == "finish" else FieldState
         self.state = state_cls(self.store, cfg.home / "event_types.json")
         names = ("results",) if cfg.kind == "finish" else ("results", "timer")
-        self.channels = {n: Channel(n, LynxStreamParser(cfg.encoding), self._new_asm()) for n in names}
+        self.channels = {n: Channel(n, LynxStreamParser(cfg.encoding), self._new_asm(n)) for n in names}
+        self._timer_hint = False
         self.clients: set = set()
         self.seq = 0
         self.started = time.time()
@@ -86,6 +87,10 @@ class Collector:
         try:
             for item in ch.asm.push(ch.parser.feed(data)):
                 ch.frames += 1
+                if channel == "timer" and isinstance(item, ResultsPage) and not self._timer_hint:
+                    self._timer_hint = True
+                    log.warning("timer: по каналу таймера приходят результаты, а не время. "
+                                "В FieldLynx у табло таймера включите Settings... -> Output Athlete Timer.")
                 deltas.extend(self.state.apply(item))
         except Exception:                                   # никогда не падаем
             log.exception("failed to process %d bytes on %s", len(data), channel)
@@ -93,13 +98,15 @@ class Collector:
             self._broadcast(deltas)
         return deltas
 
-    def _new_asm(self):
-        return FinishLynxAssembler() if self.cfg.kind == "finish" else FieldLynxAssembler()
+    def _new_asm(self, channel: str = "results"):
+        if self.cfg.kind == "finish":
+            return FinishLynxAssembler()
+        return FieldLynxAssembler("frame" if channel == "timer" else "trailer")
 
     def reset_channel(self, channel: str) -> None:
         """Новое соединение — новый разборщик (кодировка определяется заново)."""
         self.channels[channel].parser = LynxStreamParser(self.cfg.encoding)
-        self.channels[channel].asm = self._new_asm()
+        self.channels[channel].asm = self._new_asm(channel)
 
     # ---------- раздача ----------
     def snapshot_msg(self) -> str:

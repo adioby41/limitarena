@@ -9,9 +9,14 @@
   0 место, 1 попытка, 2 номер (Id), 3 имя, 4 команда, 5 отметка, 6 ветер,
   7 отметка в другой системе мер
 
-Канал результатов: первый кадр 'R' = заголовок + первая строка, каждая
-следующая строка — отдельное продолжение, пустое продолжение = конец страницы.
-Канал таймера: кадр 'T' с одним полем — отформатированное время.
+Канал результатов (limit_arena_results.lss): первый кадр 'R' = заголовок +
+первая строка, каждая следующая строка — отдельное продолжение, а продолжение
+короче строки — конец страницы. В реальном потоке FieldLynx перед концом
+страницы стоит лишний символ от строк Trigger ("6\x03\x04"), поэтому
+«пустым» конец страницы бывает не всегда (сверено с записью 06.12.2026).
+Канал таймера (limit_arena_field.lss): страница целиком в одном кадре 'R'
+(режим "frame"); кадр 'T' с одним полем — отформатированное время.
+Поле 7 заголовка FieldLynx заполняет системой мер ("Metric").
 """
 from __future__ import annotations
 
@@ -31,6 +36,7 @@ class Header:
     round: str
     flight: str
     code: str
+    units: str = ""
 
     @property
     def is_official(self) -> bool:
@@ -71,7 +77,7 @@ def _clean(v: str) -> str:
 def _header(f: list[str]) -> Header:
     f = [_clean(x) for x in f] + [""] * HEADER_FIELDS
     return Header(official=f[0], event_name=f[1], event_no=f[3], round=f[4],
-                  flight=f[5], code=f[6])
+                  flight=f[5], code=f[6], units=f[7])
 
 
 def _lines(f: list[str]) -> list[Line]:
@@ -85,7 +91,10 @@ def _lines(f: list[str]) -> list[Line]:
 class FieldLynxAssembler:
     """События разборщика -> ResultsPage / TimerTick / Command."""
 
-    def __init__(self) -> None:
+    def __init__(self, page_mode: str = "trailer") -> None:
+        """page_mode: "trailer" — страница закрывается концом страницы (канал
+        результатов); "frame" — страница = один кадр 'R' (канал таймера)."""
+        self.page_mode = page_mode
         self._page: ResultsPage | None = None
 
     def _close(self, out: list) -> None:
@@ -103,9 +112,9 @@ class FieldLynxAssembler:
             if ev.continuation:
                 if self._page is None:
                     continue                      # хвост без заголовка
-                fields = [x for x in ev.fields]
-                if not any(_clean(x) for x in fields):
-                    self._close(out)              # пустое продолжение = трейлер
+                fields = list(ev.fields)
+                if len(fields) < LINE_FIELDS:
+                    self._close(out)              # короче строки = конец страницы
                 else:
                     self._page.lines.extend(_lines(fields))
                 continue
@@ -113,6 +122,8 @@ class FieldLynxAssembler:
                 self._close(out)
                 self._page = ResultsPage(_header(ev.fields[:HEADER_FIELDS]),
                                          _lines(ev.fields[HEADER_FIELDS:]))
+                if self.page_mode == "frame":
+                    self._close(out)
             elif ev.kind == "T":
                 out.append(TimerTick(_clean(ev.fields[0]) if ev.fields else ""))
         return out
