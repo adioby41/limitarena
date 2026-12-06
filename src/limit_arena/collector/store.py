@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS attempts (
   mark TEXT, wind TEXT, official INTEGER DEFAULT 0, updated REAL,
   PRIMARY KEY (event_no, round, bib, attempt)
 );
+CREATE TABLE IF NOT EXISTS journal (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts REAL, kind TEXT, key TEXT, text TEXT, data TEXT
+);
 """
 
 
@@ -63,6 +67,19 @@ class Store:
 
     def close(self) -> None:
         self.db.close()
+
+    # ---------- журнал соревнования (journal.py) ----------
+    def add_journal(self, ts: float, kind: str, key: str, text: str, data: dict | None = None) -> None:
+        self.db.execute("INSERT INTO journal(ts, kind, key, text, data) VALUES (?,?,?,?,?)",
+                        (ts, kind, key, text, json.dumps(data or {}, ensure_ascii=False)))
+
+    def journal(self) -> list[dict]:
+        out = []
+        for r in self.db.execute("SELECT ts, kind, key, text, data FROM journal ORDER BY id"):
+            d = dict(r)
+            d["data"] = json.loads(d["data"] or "{}")
+            out.append(d)
+        return out
 
     # ---------- запись ----------
     def transaction(self):

@@ -260,6 +260,27 @@ Rectangle {
         }
     }
 
+    Popup {
+        id: repPop
+        property string url: ""
+        anchors.centerIn: Overlay.overlay
+        width: 560; modal: true; padding: 20
+        background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
+        ColumnLayout {
+            anchors.fill: parent; spacing: 12
+            Text { text: "ОТЧЁТ О СОРЕВНОВАНИИ"; color: root.ecru; font.family: root.head; font.pixelSize: 18 }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: repPop.url ? root.ecru : root.red; font.pixelSize: 13
+                   text: repPop.url ? "Готово: " + decodeURIComponent(repPop.url.replace("file:///", "").replace("file://", ""))
+                                    : "Нет Сборщиков на связи — отчёт собирается из их журналов. Включите Сборщики и повторите." }
+            RowLayout {
+                Item { Layout.fillWidth: true }
+                Pill { label: "Закрыть"; onClicked: repPop.close() }
+                Pill { visible: repPop.url !== ""; label: "Открыть PDF"; active: true
+                       onClicked: { Qt.openUrlExternally(repPop.url); repPop.close() } }
+            }
+        }
+    }
+
     // ---------- мероприятия ----------
     Popup {
         id: profNew
@@ -527,6 +548,7 @@ Rectangle {
                 onActivated: function(i) { if (opts[i] !== control.profile) { profAsk.name = opts[i]; profAsk.open() } }
             }
             Pill { label: "Новое…"; onClicked: { newProf.text = ""; profNew.open() } }
+            Pill { label: "Отчёт PDF"; onClicked: { repPop.url = control.makeReport(); repPop.open() } }
             Item { Layout.fillWidth: true }
             Rectangle {                                  // пульт с телефона: адрес и код
                 visible: !!(control && control.remote && control.remote.url)

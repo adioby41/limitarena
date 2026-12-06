@@ -98,6 +98,16 @@ class ControlBridge(QObject):
     profile = Property(str, get_profile, notify=changed)
     profiles = Property("QVariant", get_profiles, notify=changed)
 
+    @Slot(result=str)
+    def makeReport(self) -> str:
+        """PDF-отчёт о соревновании; путь к файлу или "" (нет Сборщиков на связи)."""
+        try:
+            p = self.core.make_report()
+        except Exception:
+            log.exception("отчёт")
+            return ""
+        return QUrl.fromLocalFile(str(p)).toString() if p else ""
+
     @Slot(str)
     def setProfile(self, name: str) -> None:
         self.core.set_profile(name)

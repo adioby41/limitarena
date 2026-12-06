@@ -73,6 +73,8 @@ class Collector:
         self.store = Store(self._db_path(self.profile))
         state_cls = FinishState if cfg.kind == "finish" else FieldState
         self.state = state_cls(self.store, cfg.home / "event_types.json")
+        from .journal import Journal
+        self.journal = Journal(self.store, self.cfg.kind)
         if self.profile:
             log.info("мероприятие: %s (%s)", self.profile, self.store.path.name)
         names = ("results", "timer")
@@ -116,6 +118,8 @@ class Collector:
         self.store = Store(self._db_path(name))
         state_cls = FinishState if self.cfg.kind == "finish" else FieldState
         self.state = state_cls(self.store, self.cfg.home / "event_types.json")
+        from .journal import Journal
+        self.journal = Journal(self.store, self.cfg.kind)
         try:
             (self.cfg.home / "profile.json").write_text(json.dumps({"name": name}, ensure_ascii=False), encoding="utf-8")
         except OSError:
@@ -127,7 +131,7 @@ class Collector:
         return True
 
     # ---------- приём ----------
-    def feed(self, channel: str, data: bytes, record: bool = True) -> list[dict]:
+    def feed(self, channel: str, data: bytes, record: bool = True, now: float | None = None) -> list[dict]:
         ch = self.channels[channel]
         ch.bytes += len(data)
         if record and self.cfg.raw:
@@ -146,6 +150,10 @@ class Collector:
         except Exception:                                   # никогда не падаем
             log.exception("failed to process %d bytes on %s", len(data), channel)
         if deltas:
+            try:
+                self.journal.observe(deltas, now)
+            except Exception:
+                log.exception("journal")
             self._broadcast(deltas)
         return deltas
 
@@ -190,6 +198,10 @@ class Collector:
                 elif msg.get("type") == "profile":           # команда Контроллера: другое мероприятие
                     if not self.set_profile(str(msg.get("name") or "")):
                         await ws.send(self.snapshot_msg())
+                elif msg.get("type") == "journal":           # для отчёта Контроллера
+                    await ws.send(json.dumps({"type": "journal", "node": self.cfg.node, "kind": self.cfg.kind,
+                                              "profile": self.profile, "entries": self.store.journal(),
+                                              "events": self.store.snapshot()["events"]}, ensure_ascii=False))
                 elif msg.get("type") == "status":
                     await ws.send(json.dumps({"type": "status", **self.status()}, ensure_ascii=False))
         finally:
@@ -310,11 +322,19 @@ class Collector:
                 log.info("статус: %s", line)
                 last = line
 
+    async def _journal_tick(self) -> None:
+        while True:
+            await asyncio.sleep(0.5)
+            try:
+                self.journal.tick()
+            except Exception:
+                log.exception("journal tick")
+
     async def run(self, replay: Path | None = None, speed: float = 1.0,
                   loop: bool = False, demo: bool = False) -> None:
         server = await websockets.serve(self._ws_handler, self.cfg.ws_host, self.cfg.ws_port)
         log.info("WebSocket on %s:%d", self.cfg.ws_host, self.cfg.ws_port)
-        tasks = [self.watch()]
+        tasks = [self.watch(), self._journal_tick()]
         if self.cfg.announce:
             from ..net.discovery import announce_forever
             tasks.append(announce_forever(lambda: {

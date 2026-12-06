@@ -42,6 +42,8 @@ class ControlCore:
         self.profile_list: list[str] = []
         self.profile_chosen = False
         self._col_ws: dict[str, object] = {}
+        self._journals: dict[str, dict] = {}      # url -> журнал Сборщика (для отчёта)
+        self.reports_dir = self.media_root.parent / "reports"
         self.media_port = media_port
         self.listener = Listener(discovery_port)
         self.screens: dict[str, dict] = {}        # addr -> состояние экрана
@@ -161,6 +163,9 @@ class ControlCore:
                             msg = json.loads(raw)
                         except ValueError:
                             continue
+                        if msg.get("type") == "journal":
+                            self._journals[url] = msg
+                            continue
                         m.apply(msg)
                         if msg.get("type") == "snapshot":
                             self._sync_profile_collector(url, ws, msg.get("profile", ""))
@@ -260,6 +265,30 @@ class ControlCore:
             self._apply_media_dir()
             self._save_profiles()
             self.version += 1
+
+    # ---------- отчёт о соревновании ----------
+    def fetch_journals(self, timeout: float = 5.0) -> list[dict]:
+        """Забрать журналы у всех Сборщиков на связи (из любого потока, кроме потока ядра)."""
+        urls = list(self._col_ws)
+        for u in urls:
+            self._journals.pop(u, None)
+            self._send_ws(self._col_ws[u], {"type": "journal"})
+        end = time.time() + timeout
+        while time.time() < end and any(u not in self._journals for u in urls):
+            time.sleep(0.05)
+        return [self._journals[u] for u in urls if u in self._journals]
+
+    def make_report(self) -> Path | None:
+        from .report import build_pdf, summarize
+        js = self.fetch_journals()
+        if not js:
+            return None
+        from ..collector.app import Collector
+        name = Collector.profile_slug(self.profile) or "по дням"
+        path = self.reports_dir / f"Отчёт {name} {time.strftime('%Y-%m-%d %H-%M')}.pdf"
+        build_pdf(summarize(js, self.profile), path)
+        log.info("отчёт: %s", path)
+        return path
 
     def dismiss(self, rec_id: str) -> None:
         self.recs = [r for r in self.recs if r["id"] != rec_id]

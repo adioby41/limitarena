@@ -90,6 +90,23 @@ class WebRemote:
                     self._send(200, (HERE / "mobile.html").read_bytes(), "text/html; charset=utf-8")
                 elif path == "/font.ttf" and FONT.exists():
                     self._send(200, FONT.read_bytes(), "font/ttf")
+                elif path == "/report.pdf":
+                    if self._authed():
+                        try:
+                            rp = remote.core.make_report()
+                        except Exception:
+                            log.exception("отчёт")
+                            rp = None
+                        if rp is None:
+                            self._send(503, "Нет Сборщиков на связи".encode("utf-8"), "text/plain; charset=utf-8")
+                        else:
+                            self.send_response(200)
+                            data = rp.read_bytes()
+                            self.send_header("Content-Type", "application/pdf")
+                            self.send_header("Content-Disposition", "attachment; filename=\"report.pdf\"")
+                            self.send_header("Content-Length", str(len(data)))
+                            self.end_headers()
+                            self.wfile.write(data)
                 elif path == "/api/state":
                     if self._authed():
                         self._json(remote.state())
