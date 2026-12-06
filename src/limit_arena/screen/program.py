@@ -52,6 +52,7 @@ class Program:
         self.started = None              # когда начался текущий пункт
         self.pin: dict | None = None     # «показать сейчас» из Контроллера — до «Live»
         self.paused = False              # «Live» в Контроллере — программа на паузе, экран показывает live
+        self.wait = ""                   # почему очередь стоит: busy (идёт вид) | pin (показано сейчас) | ""
 
     def set(self, main=None, items=None, loop=None) -> None:
         if main is not None:
@@ -65,16 +66,26 @@ class Program:
 
     def state(self) -> dict:
         return {"main": self.main, "queue": self.queue, "loop": self.loop,
-                "pos": self.pos if self.pos < len(self.queue) else -1, "pin": self.pin, "paused": self.paused}
+                "pos": self.pos if self.pos < len(self.queue) else -1, "pin": self.pin, "paused": self.paused,
+                "wait": self.wait}
+
+    def skip(self) -> None:
+        """Следующий пункт очереди сразу."""
+        if self.pos < len(self.queue):
+            self._next()
+            self.started = None
 
     def current(self, now: float, live_busy: bool, render) -> tuple[dict | None, str]:
         """(вид или None — показывать live, откуда: pin | queue | main | live).
         render(item) -> вид или None (данных нет — пункт пропускается)."""
+        self.wait = ""
         if self.pin is not None:
             v = render(self.pin)
             if v is not None:
+                self.wait = "pin"
                 return v, "pin"
         if live_busy or self.paused:
+            self.wait = "busy" if live_busy and not self.paused else ""
             if self.started is not None:          # пункт прерван — потом покажем его заново целиком
                 self.started = None
             return None, "live"

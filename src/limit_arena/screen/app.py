@@ -347,6 +347,13 @@ class ScreenApp:
                 st = {"next": st + 1, "prev": st - 1, "list": n, "first": -1}.get(step, st)
                 p["step"] = max(-1, min(st, n))
                 log.info("представление: шаг %d из %d", p["step"], n)
+        elif cmd == "queue":                   # очередь: пауза / пропустить пункт
+            op = msg.get("op")
+            if op == "pause":
+                self.program.paused = True
+            elif op == "skip":
+                self.program.skip()
+            log.info("controller: очередь %s", op)
         elif cmd == "resume":
             self.program.paused = False
             log.info("controller: программа продолжается")

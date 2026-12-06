@@ -28,6 +28,22 @@
   .card .now { color:var(--muted); font-size:13px; margin:4px 0 10px; }
   .card img { width:100%; aspect-ratio: 2 / 1; object-fit: cover; background:#000; border-radius:10px; display:block; margin-bottom:10px; }
   .card.sel { outline: 2px solid var(--lime); }
+  .tiles { display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:8px; }
+  .tile { background:var(--panel); border:2px solid var(--panel); border-radius:14px; padding:8px; cursor:pointer; min-width:0; }
+  .tile.on { border-color: var(--lime); }
+  .tile img { width:100%; aspect-ratio: 2 / 1; object-fit: cover; background:#000; border-radius:8px; display:block; margin-bottom:6px; }
+  .tile .n { font-family: Osw, sans-serif; font-size:16px; display:flex; align-items:center; gap:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile .now { color:var(--muted); font-size:12px; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tile .q { font-size:12px; margin-top:4px; color:#FFB21A; }
+  .tile .q.run { color: var(--lime); }
+  .to { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 8px 0; margin-top: 14px;
+        font-family: Osw, sans-serif; font-size: 18px; border-bottom: 1px solid var(--line); }
+  .to span { color: var(--lime); }
+  .qbox { background:var(--panel); border-radius:14px; padding:12px; margin-top:10px; border:1px solid #FFB21A; }
+  .qbox.run { border-color: var(--lime); }
+  .qbox .row { margin-top:8px; flex-wrap: wrap; }
+  textarea { width:100%; min-height:130px; background:var(--bg); border:1px solid var(--line); color:var(--ecru);
+             border-radius:12px; padding:12px; font: 14px/1.3 ui-monospace, Menlo, monospace; }
   .row { display:flex; gap:8px; }
   input { flex:1; min-width:0; background:var(--bg); border:1px solid var(--line); color:var(--ecru);
           border-radius:12px; padding:12px; font-size:16px; }
@@ -57,11 +73,26 @@
   <button class="on" onclick="login()" style="width:100%;padding:16px">Войти</button>
 </div>
 
+<div id="keyBox" hidden>
+  <h1>LIMIT АРЕНА</h1>
+  <h2>НУЖЕН КЛЮЧ</h2>
+  <div class="err" id="keyWhy"></div>
+  <p class="hint">Вставьте ключ «LIMIT-…» (нажмите и держите поле → «Вставить») или выберите файл с ключом.</p>
+  <textarea id="keyIn" placeholder="LIMIT-…" autocapitalize="characters" autocorrect="off" spellcheck="false"></textarea>
+  <div class="row" style="margin-top:8px">
+    <label class="chip" style="text-align:center;flex:1">Файл с ключом<input type="file" accept=".txt,.key,text/plain" hidden onchange="keyFile(this)"></label>
+    <button class="on" style="flex:1" onclick="sendKey()">Применить</button>
+  </div>
+  <div class="err" id="keyErr"></div>
+</div>
 <div id="app" hidden>
   <div class="top"><h1>LIMIT · ПУЛЬТ</h1><div class="ev" id="ev"></div></div>
 
-  <h2>КУДА</h2>
+  <h2>КУДА · нажмите на экран</h2>
   <div class="chips" id="targets"></div>
+  <div class="tiles" id="tiles"></div>
+  <div class="to" id="to"></div>
+  <div id="qBox"></div>
 
   <div id="introBox" hidden>
     <h2>ПРЕДСТАВЛЕНИЕ</h2>
@@ -89,8 +120,6 @@
   <h2 id="recsH">РЕКОМЕНДАЦИИ</h2>
   <div id="recs"></div>
 
-  <h2>ЭКРАНЫ</h2>
-  <div id="screens"></div>
   <h2>ОТЧЁТ</h2>
   <button onclick="location.href='/report.pdf?k=' + encodeURIComponent(code)" style="width:100%;padding:16px">Скачать отчёт о соревновании (PDF)</button>
   <p class="hint">Телефон и ноутбук Контроллера должны быть в одной сети, Контроллер — включён.</p>
@@ -141,10 +170,17 @@ function setTarget(t) { target = t; render(); }
 
 function render() {
   if (!st) return;
+  if (st.locked) {
+    $("app").hidden = true; $("keyBox").hidden = false; $("keyWhy").textContent = st.reason || "Нет ключа";
+    return;
+  }
+  $("keyBox").hidden = true; $("app").hidden = false;
   $("ev").innerHTML = st.profile ? esc(st.profile) : "По дням";
-  const tg = [["group:", "Все экраны"]].concat(st.groups.map(g => ["group:" + g, g]))
+  const all = [["group:", "Все экраны"]].concat(st.groups.map(g => ["group:" + g, g]))
             .concat(st.screens.map(s => [s.addr, s.name]));
-  if (!tg.some(t => t[0] === target)) target = "group:";
+  if (!all.some(t => t[0] === target)) target = "group:";
+  const tg = all.filter(t => t[0].startsWith("group:"));
+  $("to").innerHTML = "→ <span>" + esc((all.find(t => t[0] === target) || ["", ""])[1]) + "</span>";
   $("targets").innerHTML = tg.map(t => `<button class="chip ${t[0] === target ? "on" : ""}" onclick='setTarget(${JSON.stringify(t[0])})'>${esc(t[1])}</button>`).join("");
   $("recsH").style.display = st.recs.length ? "" : "none";
   $("introBox").hidden = !st.screens.some(s => s.intro && (target === "group:" || s.addr === target || target === "group:" + s.group));
@@ -153,13 +189,41 @@ function render() {
      <button onclick='rec(${JSON.stringify(r.id)},"queue")'>В очередь</button>
      <button class="x" style="margin-left:auto" onclick='rec(${JSON.stringify(r.id)},"dismiss")'>✕</button></div></div>`).join("");
   const t = Date.now();
-  $("screens").innerHTML = st.screens.map(s => `<div class="card ${s.addr === target ? "sel" : ""} ${s.online ? "" : "off"}" onclick='setTarget(${JSON.stringify(s.addr)})'>
-     ${s.online ? `<img src="/api/shot?k=${encodeURIComponent(code)}&a=${encodeURIComponent(s.addr)}&t=${t}" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'">` : ""}
+  // картинку экрана не перерисовывать заново каждую секунду — только адрес; нет снимка — блока нет
+  $("tiles").innerHTML = st.screens.map(s => {
+    const q = s.qinfo || {};
+    return `<div class="tile ${s.addr === target ? "on" : ""} ${s.online ? "" : "off"}" onclick='setTarget(${JSON.stringify(s.addr)})'>
+     ${s.online ? `<img src="/api/shot?k=${encodeURIComponent(code)}&a=${encodeURIComponent(s.addr)}&t=${t}" onerror="this.style.display='none'">` : ""}
      <div class="n"><span class="dot" style="background:${s.online ? "var(--lime)" : "var(--red)"}"></span>${esc(s.name)}</div>
-     <div class="now">${s.online ? esc(s.now) : "нет связи"}${s.group ? " · " + esc(s.group) : ""}${s.queue ? " · очередь " + s.queue : ""}</div></div>`).join("")
-     || `<p class="hint">Экранов пока нет.</p>`;
+     <div class="now">${s.online ? esc(s.now) : "нет связи"}</div>
+     ${q.text ? `<div class="q ${q.state === "run" ? "run" : ""}">${esc(q.text)}</div>` : ""}</div>`;
+  }).join("") || `<p class="hint">Экранов пока нет.</p>`;
+  // очередь выбранного экрана: пауза, пропустить, стоп
+  const one = st.screens.find(s => s.addr === target);
+  const q = one && one.qinfo || {};
+  $("qBox").innerHTML = one && q.state && q.state !== "none" ? `<div class="qbox ${q.state === "run" ? "run" : ""}">${esc(q.text)}
+     <div class="row">
+       ${q.state === "pause" ? `<button class="on" onclick="qop('resume')">▶ Продолжить</button>`
+         : (q.state !== "done" ? `<button onclick="qop('pause')">⏸ Пауза</button>` : "")}
+       ${q.state !== "done" ? `<button onclick="qop('skip')">⏭ Пропустить</button>` : ""}
+       <button class="x" onclick="qop('stop')">${q.state === "done" ? "Убрать" : "■ Стоп"}</button></div></div>` : "";
 }
 function rec(id, d) { cmd({a:"rec", id, do:d}); }
+function qop(op) { cmd({a:"queue", op}); }
+async function sendKey() {
+  const k = $("keyIn").value.trim();
+  if (!k) return;
+  try {
+    const r = await api("/api/cmd", {a:"key", code:k});
+    $("keyErr").textContent = "";
+    if (!r.ok) $("keyWhy").textContent = r.error || "Ключ не подошёл";
+    if (r.ok) { $("keyIn").value = ""; $("keyErr").textContent = ""; $("keyWhy").textContent = "Ключ принят, запускаю…"; }
+  } catch (e) { $("keyErr").textContent = "Нет связи с Контроллером"; }
+}
+function keyFile(inp) {
+  const f = inp.files && inp.files[0]; if (!f) return;
+  const r = new FileReader(); r.onload = () => { $("keyIn").value = String(r.result || ""); sendKey(); }; r.readAsText(f);
+}
 
 // QR-код с ноутбука: адрес уже с кодом (?k=1234) — вход без набора
 const qk = new URLSearchParams(location.search).get("k");

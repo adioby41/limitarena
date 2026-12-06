@@ -493,4 +493,41 @@ class ControlCore:
         return addr
 
     def snapshot(self) -> list[dict]:
+        for st in self.screens.values():
+            st["queue_info"] = queue_status(st)
         return sorted(self.screens.values(), key=lambda s: (not s.get("online"), str(s.get("name", ""))))
+
+
+WHAT_NAMES = {"heat": "забег", "summary": "общая таблица", "final": "финал", "field": "сектор", "slider": "логотипы",
+              "media": "картинка / видео", "text": "текст", "logo": "логотип", "live": "live", "intro": "представление",
+              "blank": "пусто"}
+
+
+def item_title(it: dict | None) -> str:
+    it = it or {}
+    return it.get("title") or (f"«{it['text']}»" if it.get("text") else "") or it.get("name") \
+        or WHAT_NAMES.get(it.get("what", ""), it.get("what", ""))
+
+
+def queue_status(st: dict) -> dict:
+    """Очередь экрана одной строкой: что идёт, что дальше и почему стоит.
+    state: none | run | wait (идёт вид) | pin (показано сейчас) | pause | done."""
+    pg = st.get("program") or {}
+    q = pg.get("queue") or []
+    if not q:
+        return {"state": "none", "text": ""}
+    pos, n = pg.get("pos", -1), len(q)
+    if pos is None or pos < 0 or pos >= n:
+        return {"state": "done", "text": f"Очередь прошла ({n})"}
+    cur = item_title(q[pos])
+    nxt = f"{pos + 1}/{n} · {cur}"
+    if pg.get("paused"):
+        return {"state": "pause", "text": f"Очередь на паузе · дальше {nxt}"}
+    if st.get("origin") == "queue":
+        return {"state": "run", "text": f"Очередь {nxt}"}
+    if pg.get("wait") == "pin" or st.get("origin") == "pin":
+        return {"state": "pin", "text": f"Очередь ждёт: показано сейчас · дальше {nxt}"}
+    if pg.get("wait") == "busy" or st.get("busy"):
+        return {"state": "wait", "text": f"Очередь ждёт конца вида · дальше {nxt}"}
+    return {"state": "run", "text": f"Очередь {nxt}"}
+

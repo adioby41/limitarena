@@ -102,3 +102,38 @@ def test_locked_controller_sends_nothing_but_key():
     core.send("a:1", {"cmd": "show", "widget": "winner"})
     core.send("a:1", {"cmd": "licence", "code": "x"})
     assert sent == [1]
+
+
+def test_phone_enters_key_when_controller_locked(tmp_path):
+    from limit_arena.control.core import ControlCore
+    from limit_arena.control.web import WebRemote
+    core = ControlCore(discovery_port=0)
+    core.locked = True
+    w = WebRemote(core, port=0, code="1111")
+    w.guard = Guard(tmp_path, PUB)
+    assert w.state() == {"locked": True, "reason": ""} or w.state()["locked"]
+    assert w.command({"a": "show", "w": "winner"})["ok"] is False
+    r = w.command({"a": "key", "code": "LIMIT-AAAA"})
+    assert r["ok"] is False and r["error"]
+    code = make(OWNER, date.today(), date.today(), "Сегодня")
+    assert w.command({"a": "key", "code": code})["ok"] is True
+    assert Guard(tmp_path, PUB).check()
+
+
+def test_queue_status_and_skip():
+    from limit_arena.control.core import queue_status
+    from limit_arena.screen.program import Program
+    q = [{"what": "summary", "title": "Бег 60 · общая"}, {"what": "field", "title": "Высота · итоги"}]
+    assert queue_status({"program": {"queue": []}})["state"] == "none"
+    assert queue_status({"origin": "queue", "program": {"queue": q, "pos": 0}})["text"] == "Очередь 1/2 · Бег 60 · общая"
+    w = queue_status({"origin": "live", "busy": True, "program": {"queue": q, "pos": 1, "wait": "busy"}})
+    assert w["state"] == "wait" and "конца вида" in w["text"] and "2/2" in w["text"]
+    assert queue_status({"program": {"queue": q, "pos": 0, "paused": True}})["state"] == "pause"
+    assert queue_status({"program": {"queue": q, "pos": -1}})["state"] == "done"
+    p = Program(items=[{"what": "text", "text": "a"}, {"what": "text", "text": "b"}])
+    render = lambda it: {"mode": "text", "text": it.get("text")}
+    assert p.current(0, False, render)[0]["text"] == "a"
+    p.skip()
+    assert p.current(1, False, render)[0]["text"] == "b"
+    p.current(2, True, render)
+    assert p.state()["wait"] == "busy"

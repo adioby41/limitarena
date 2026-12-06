@@ -50,24 +50,29 @@ def main(argv: list[str] | None = None) -> None:
     core.athletes = Athletes(adir)
     bridge = ControlBridge(core)
 
+    # пульт для телефона работает и без ключа: с телефона можно ввести ключ (iPhone)
+    from .web import WebRemote
+    from ..licence import Guard
+    guard = Guard(home)
+    core.locked = not guard.check()
+    remote = WebRemote(core)
+    remote.guard = guard
+    remote.start()
+    bridge.remote_url, bridge.remote_code, bridge.web = remote.url, remote.code, remote
+    from PySide6.QtCore import QUrl
+    qr = home / "logs" / "pult_qr.png"
+    if remote.url and remote.qr_png(qr):
+        bridge.qr_url = QUrl.fromLocalFile(str(qr)).toString()
+
     def start_network():
-        """Сеть, медиа и пульт — только с действующим ключом (без него окно просит ключ)."""
+        """Сеть с экранами и Сборщиками, медиа — только с действующим ключом."""
         core.start_media_server()
         for s in a.screen:
             core.add_manual(s)
         core.start_thread()
-        from .web import WebRemote
-        remote = WebRemote(core)
-        remote.start()
-        bridge.remote_url, bridge.remote_code, bridge.web = remote.url, remote.code, remote
-        from PySide6.QtCore import QUrl
-        qr = home / "logs" / "pult_qr.png"
-        if remote.url and remote.qr_png(qr):
-            bridge.qr_url = QUrl.fromLocalFile(str(qr)).toString()
         bridge.changed.emit()
 
-    from ..licence import Guard
-    bridge.set_guard(Guard(home), start_network)
+    bridge.set_guard(guard, start_network)
     logging.getLogger("control").info("%s", bridge.guard.status())
     win = make_window(bridge)
     bridge.window = win

@@ -60,6 +60,7 @@ class WebRemote:
         self.url = ""
         self.shots: dict[str, bytes] = {}       # адрес экрана -> JPEG предпросмотра (снимает окно Контроллера)
         self.last_seen = 0.0                    # когда телефон последний раз спрашивал — снимать только тогда
+        self.guard = None                       # licence.Guard Контроллера: без ключа пульт просит ключ
 
     def start(self) -> bool:
         remote = self
@@ -93,7 +94,11 @@ class WebRemote:
                 elif path == "/font.ttf" and FONT.exists():
                     self._send(200, FONT.read_bytes(), "font/ttf")
                 elif path == "/report.pdf":
-                    if self._authed():
+                    if not self._authed():
+                        pass
+                    elif remote.core.locked:
+                        self._send(403, "Нет ключа".encode("utf-8"), "text/plain; charset=utf-8")
+                    else:
                         try:
                             rp = remote.core.make_report()
                         except Exception:
@@ -162,10 +167,13 @@ class WebRemote:
 
     def state(self) -> dict:
         c = self.core
+        if c.locked:
+            return {"locked": True, "reason": self.guard.error if self.guard is not None else "Нет ключа"}
         screens = [{"addr": s.get("addr"), "name": s.get("name") or s.get("addr"), "online": bool(s.get("online")),
                     "group": s.get("group", ""), "override": s.get("override", ""),
                     "now": describe(s.get("view") or {}),
                     "queue": len(((s.get("program") or {}).get("queue")) or []),
+                    "qinfo": s.get("queue_info") or {}, "layout": s.get("layout", ""),
                     "intro": ((s.get("program") or {}).get("pin") or {}).get("what") == "intro"} for s in c.snapshot()]
         return {"profile": c.profile, "groups": c.groups(), "screens": screens,
                 "recs": [{"id": r["id"], "text": r["text"], "source": r.get("source", "")} for r in c.recs[:20]]}
@@ -177,6 +185,13 @@ class WebRemote:
     def command(self, msg: dict) -> dict:
         """{"ok": bool} или {"ok": False, "confirm": [...]} — на группе идёт вид, нужно подтверждение:
         повторить с "force": true (всем) или "skip": true (только свободным)."""
+        if msg.get("a") == "key":                 # ключ с телефона (Контроллер подхватит за 2 с)
+            if self.guard is None:
+                return {"ok": False, "error": "Ключ не нужен"}
+            ok = self.guard.apply(str(msg.get("code") or "")[:2000])
+            return {"ok": ok, "error": "" if ok else self.guard.error}
+        if self.core.locked:
+            return {"ok": False, "error": "Нет ключа"}
         t = str(msg.get("t", "group:"))
         group_cmd = t.startswith("group:") and msg.get("a") in ("show", "logos") and msg.get("w") != "live"
         if group_cmd and not msg.get("force") and not msg.get("skip"):
@@ -201,6 +216,16 @@ class WebRemote:
         if a == "intro" and msg.get("step") in ("next", "prev", "list", "first"):
             for addr in tg:
                 c.intro_step(addr, msg["step"])
+            return True
+        if a == "queue" and msg.get("op") in ("pause", "skip", "resume", "stop"):
+            for addr in tg:
+                if msg["op"] == "resume":
+                    c.send(addr, {"cmd": "resume"})
+                elif msg["op"] == "stop":
+                    prog = (c.screens.get(addr) or {}).get("program") or {}
+                    c.set_program(addr, prog.get("main") or {"what": "live"}, [], bool(prog.get("loop")))
+                else:
+                    c.send(addr, {"cmd": "queue", "op": msg["op"]})
             return True
         if a == "rec":
             r = next((x for x in c.recs if x["id"] == msg.get("id")), None)

@@ -39,7 +39,7 @@ class ControlBridge(QObject):
         self.shot_timer.start()
         self.guard = None                     # licence.Guard; None — без проверки (тесты)
         self.on_unlock = None                 # запуск сети Контроллера после ввода ключа
-        self.lic_timer = QTimer(interval=60_000, timeout=self._check_licence)
+        self.lic_timer = QTimer(interval=2000, timeout=self._check_licence)   # ключ мог прийти с телефона
         self.lic_timer.start()
         self._seen = (-1, None)
         self.timer = QTimer(interval=250, timeout=self._poll)
@@ -68,7 +68,7 @@ class ControlBridge(QObject):
                 "override": s.get("override", ""), "view": s.get("view") or {"mode": "idle"},
                 "group": s.get("group", ""), "schedule": s.get("schedule") or [],
                 "program": s.get("program") or {"main": {"what": "live"}, "queue": [], "loop": False, "pos": -1},
-                "origin": s.get("origin", ""), "layout": s.get("layout", ""), "busy": bool(s.get("busy")),
+                "origin": s.get("origin", ""), "layout": s.get("layout", ""), "busy": bool(s.get("busy")), "qinfo": s.get("queue_info") or {"state": "none", "text": ""},
                 "version": s.get("version", "")}
 
     def get_screens(self):
@@ -269,6 +269,13 @@ class ControlBridge(QObject):
     def resume(self, target: str) -> None:
         for a in self._targets(target):
             self.core.send(a, {"cmd": "resume"})
+
+    @Slot(str, str)
+    def queueOp(self, target: str, op: str) -> None:
+        """Очередь: pause | skip (следующий пункт сразу)."""
+        if op in ("pause", "skip"):
+            for a in self._targets(target):
+                self.core.send(a, {"cmd": "queue", "op": op})
 
     @Slot(str)
     def stopQueue(self, target: str) -> None:
