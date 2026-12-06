@@ -285,7 +285,11 @@ class ScreenModel:
                    and timer["received"] >= self.heat_at and now - timer["received"] <= STOP_HOLD_SEC
                    and not (heat and heat["kind"] == "results" and self.heat_at >= timer["received"]))
         out["clockStopped"] = stopped
-        if results_fresh and self.clock_started_at > 0 and now - self.heat_at <= FINISH_SEC:
+        rows = self._rows(heat) if heat else []
+        only_winner = (heat and heat["kind"] == "results" and len(rows) == 1 and rows[0]["place"] == "1")
+        if results_fresh and only_winner:
+            mode = "finish"                    # оценён пока только победитель — его карточка
+        elif results_fresh and self.clock_started_at > 0 and now - self.heat_at <= FINISH_SEC:
             mode = "finish"                    # забег только что закончился — победитель крупно
         elif results_fresh:
             mode = "results"
@@ -300,7 +304,7 @@ class ScreenModel:
         if heat:
             out.update(eventName=event_title(heat["name"]), heatLabel=f"Забег {heat['heat']}",
                        official=bool(heat["official"]), wind=heat.get("wind") or "",
-                       windOver=wind_over(heat.get("wind")), rows=self._rows(heat))
+                       windOver=wind_over(heat.get("wind")), rows=rows)
         else:
             out.update(eventName="", heatLabel="", official=False, wind="", windOver=False, rows=[])
         return out
@@ -331,6 +335,8 @@ class ScreenModel:
             lane = r["lane"]
             return (1, int(lane) if str(lane).isdigit() else 99)
         if heat["kind"] == "results":
+            # ещё не оценённые (нет места, времени и статуса) на табло не выводим
+            rows = [r for r in rows if r["place"] or r["time"] or r["status"]]
             rows.sort(key=order)
         else:
             rows.sort(key=lambda r: (1 if r["status"] else 0,

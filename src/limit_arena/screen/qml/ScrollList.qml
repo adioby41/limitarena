@@ -1,6 +1,8 @@
 import QtQuick
 
-// Список, который плавно прокручивается по одной строке и по кругу (стартовый, результаты).
+// Список, который плавно прокручивается по одной строке (стартовый, результаты).
+// Дошёл до последней строки — стоит, затем мягко гаснет и начинается с начала
+// (без «4, 2, 3» — конец и начало списка рядом не показываются).
 // Строк меньше или столько же, сколько видно, — стоит на месте.
 Item {
     id: sl
@@ -14,12 +16,12 @@ Item {
     clip: true
     height: visibleRows * step
     property int pos: 0
-    onRowsChanged: { pos = 0; col.y = 0; ticker.restart() }
+    onRowsChanged: { pos = 0; col.y = 0; col.opacity = 1; ticker.restart() }
 
     Column {
         id: col
         Repeater {
-            model: sl.scrolling ? sl.rows.concat(sl.rows.slice(0, sl.visibleRows)) : sl.rows
+            model: sl.rows
             Item {
                 width: sl.width; height: sl.step
                 AthleteRow {
@@ -45,12 +47,16 @@ Item {
         repeat: true
         running: sl.scrolling
         onTriggered: {
+            if (sl.pos >= sl.rows.length - sl.visibleRows) { restart.restart(); return; }
             sl.pos += 1;
             move.from = col.y; move.to = -sl.pos * sl.step; move.restart();
         }
     }
-    NumberAnimation {
-        id: move; target: col; property: "y"; duration: 1400; easing.type: Easing.InOutCubic
-        onFinished: if (sl.pos >= sl.rows.length) { sl.pos = 0; col.y = 0 }
+    NumberAnimation { id: move; target: col; property: "y"; duration: 1400; easing.type: Easing.InOutCubic }
+    SequentialAnimation {           // конец списка: погасить, вернуться к началу, показать
+        id: restart
+        NumberAnimation { target: col; property: "opacity"; to: 0; duration: 500; easing.type: Easing.InQuad }
+        ScriptAction { script: { sl.pos = 0; col.y = 0; } }
+        NumberAnimation { target: col; property: "opacity"; to: 1; duration: 500; easing.type: Easing.OutQuad }
     }
 }

@@ -42,6 +42,8 @@ def make_view(screen_view: ScreenView, layout: str = "standard",
     ctx.setContextProperty("assetsUrl", QUrl.fromLocalFile(str(ASSETS)).toString())
     # какие флаги есть картинками (остальные — плашка с подписью, без предупреждений QML)
     flags_dir = ASSETS / "flags"
+    logo = next((p for p in (ASSETS / "logo.png", ASSETS / "logo.svg") if p.exists()), None)
+    ctx.setContextProperty("logoUrl", QUrl.fromLocalFile(str(logo)).toString() if logo else "")
     ctx.setContextProperty("availableFlags", sorted(p.stem for p in flags_dir.glob("*.png")) if flags_dir.exists() else [])
     if transparent:
         v.setColor(QColor(0, 0, 0, 0))

@@ -98,7 +98,7 @@ def test_finish_clock_runs_then_stops_then_results(tmp_path):
     assert v["mode"] == "clock" and v["clockText"] == "5.3"
     v = m.view(now=9.0)                                       # кадров нет > 1 с — часы встали
     assert v["mode"] == "clock" and v["clockStopped"] and v["clockText"] == "5.3"   # время держится
-    res = [dict(start[0], place=1, time="10.21")]
+    res = [dict(start[0], place=1, time="10.21"), {"lane": 5, "bib": "302", "name": "СИДОРОВ", "place": 2, "time": "10.40"}]
     feed("results", demo.finish_page("Results", "ОФИЦИАЛЬНЫЕ", "100 м", "+1.2", 1, 1, 1, res), 12.0)
     v = m.view(now=12.0)
     assert v["mode"] == "finish" and v["rows"][0]["surname"] == "ПЕТРОВ"   # сначала победитель забега
@@ -163,7 +163,27 @@ def test_camera_file_heat_without_number_is_not_clear(tmp_path):
     page = demo.finish_page("Results", "", "Boys 3000 Meter", "", 0, 0, 0, res)
     m.apply({"type": "delta", "items": col.feed("results", page.encode("utf-16le"))}, now=1)
     v = m.view(now=1)
-    assert v["mode"] == "results" and v["rows"][0]["surname"] == "TORRES"
+    assert v["mode"] == "finish" and v["rows"][0]["surname"] == "TORRES"     # оценён только победитель
     empty = demo.finish_page("Results", "", "", "", 0, 0, 0, [])
     m.apply({"type": "delta", "items": col.feed("results", empty.encode("utf-16le"))}, now=2)
     assert m.view(now=2)["mode"] == "idle"                    # настоящая очистка
+
+
+def test_results_in_progress_show_only_evaluated(tmp_path):
+    """Оценён только победитель — карточка победителя; не оценённые в таблицу не попадают."""
+    col = Collector(Config(home=tmp_path, kind="finish", raw=False))
+    m = ScreenModel()
+    m.apply(json.loads(col.snapshot_msg()), now=0)
+    m.connected = True
+    lines = [{"lane": 6, "bib": "643", "name": "Angela Vaughn", "team": "TEXAS", "place": 1, "time": "12.80"},
+             {"lane": 1, "bib": "436", "name": "Yolanda McCray", "team": "", "place": "", "time": ""},
+             {"lane": 8, "bib": "53", "name": "Dawn Bowles", "team": "", "place": "", "time": ""}]
+    page = demo.finish_page("Results", "", "100 Meter Hurdles Women", "+0.6", 17, 2, 1, lines)
+    m.apply({"type": "delta", "items": col.feed("results", page.encode("utf-16le"))}, now=1)
+    v = m.view(now=100)
+    assert v["mode"] == "finish" and [r["surname"] for r in v["rows"]] == ["VAUGHN"]
+    lines[1].update(place=2, time="12.95")
+    page = demo.finish_page("Results", "", "100 Meter Hurdles Women", "+0.6", 17, 2, 1, lines)
+    m.apply({"type": "delta", "items": col.feed("results", page.encode("utf-16le"))}, now=2)
+    v = m.view(now=100)
+    assert v["mode"] == "results" and [r["surname"] for r in v["rows"]] == ["VAUGHN", "MCCRAY"]

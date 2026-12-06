@@ -1,31 +1,47 @@
 import QtQuick
 
-// Между событиями: знак LIMIT. и время суток (если FinishLynx его шлёт).
+// Между событиями: логотип LIMIT крупно (файл из брендбука assets/logo.png или logo.svg;
+// если файла нет — крупная надпись) и время суток, если FinishLynx его шлёт.
 Item {
+    id: idle
     property var view
     property var theme
-    property bool compact: false
-    Column {
-        anchors.centerIn: parent
-        spacing: compact ? 4 : 24
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            textFormat: Text.StyledText
-            text: "LIMIT<font color='" + theme.accent + "'>.</font>"
-            color: theme.text; font.family: theme.display; font.weight: Font.Bold
-            font.pixelSize: compact ? 54 : 220
-        }
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            visible: !!view.timeOfDay
-            text: view.timeOfDay || ""
-            color: theme.text2; font.family: theme.mono; font.pixelSize: compact ? 24 : 72
-        }
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            visible: view.connected === false
-            text: "нет связи со Сборщиком"
-            color: theme.text2; font.family: theme.body; font.pixelSize: compact ? 14 : 36
-        }
+    property bool compact: true
+    readonly property real u: theme.u
+    readonly property bool hasLogo: typeof logoUrl !== "undefined" && logoUrl !== ""
+    readonly property bool showTime: !!(view && view.timeOfDay)
+
+    Image {
+        visible: idle.hasLogo
+        source: idle.hasLogo ? logoUrl : ""
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: (idle.showTime ? 10 : 18) * u
+        width: 290 * u; height: (idle.showTime ? 112 : 132) * u
+        fillMode: Image.PreserveAspectFit
+        smooth: true; mipmap: true
+        sourceSize.width: 290 * u * 2
+    }
+    Text {
+        visible: !idle.hasLogo
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: (idle.showTime ? 4 : 14) * u
+        textFormat: Text.StyledText
+        text: "LIMIT<font color='" + theme.accent + "'>.</font>"
+        color: theme.text; font.family: theme.font
+        font.pixelSize: (idle.showTime ? 96 : 128) * u
+    }
+    Text {
+        visible: idle.showTime
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 128 * u
+        text: view.timeOfDay || ""
+        color: theme.text2; font.family: theme.font; font.pixelSize: 30 * u
+    }
+    Text {
+        visible: view && view.connected === false
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 4 * u
+        text: "нет связи со Сборщиком"
+        color: theme.text2; font.family: theme.font; font.pixelSize: 14 * u
     }
 }
