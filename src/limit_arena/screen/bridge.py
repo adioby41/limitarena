@@ -32,7 +32,7 @@ class ScreenView(QObject):
 
 
 def make_view(screen_view: ScreenView, layout: str = "standard",
-              background: str = "#000000", transparent: bool = False) -> QQuickView:
+              background: str = "#000000", transparent: bool = False, media_dir=None) -> QQuickView:
     v = QQuickView()
     v.setResizeMode(QQuickView.SizeRootObjectToView)
     ctx = v.rootContext()
@@ -40,6 +40,8 @@ def make_view(screen_view: ScreenView, layout: str = "standard",
     ctx.setContextProperty("screenLayout", layout)
     ctx.setContextProperty("screenBackground", "transparent" if transparent else background)
     ctx.setContextProperty("assetsUrl", QUrl.fromLocalFile(str(ASSETS)).toString())
+    # картинки и видео с Контроллера (cache/ рядом с программой)
+    ctx.setContextProperty("mediaUrl", QUrl.fromLocalFile(str(media_dir or ASSETS)).toString() + "/")
     # какие флаги есть картинками (остальные — плашка с подписью, без предупреждений QML)
     flags_dir = ASSETS / "flags"
     logo = next((p for p in (ASSETS / "logo.png", ASSETS / "logo.svg") if p.exists()), None)

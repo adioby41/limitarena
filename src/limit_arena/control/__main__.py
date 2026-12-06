@@ -32,8 +32,13 @@ def main(argv: list[str] | None = None) -> None:
     from .core import ControlCore
 
     app = QGuiApplication(sys.argv[:1])
+    from PySide6.QtGui import QIcon
+    _ico = Path(__file__).resolve().parent.parent / "screen" / "assets" / "icons" / "control.png"
+    if _ico.exists():
+        app.setWindowIcon(QIcon(str(_ico)))
     app.setApplicationName("LIMIT Контроллер")
-    core = ControlCore()
+    core = ControlCore(media_dir=home / "media")
+    core.start_media_server()
     for s in a.screen:
         core.add_manual(s)
     core.start_thread()

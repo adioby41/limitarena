@@ -9,6 +9,10 @@
   {"cmd": "show", "widget": "winner|top3|blank|text|logo|live", "text": "..."}
   {"cmd": "collector", "url": "ws://ip:порт"}   — переключить экран на другой Сборщик
   {"cmd": "name", "name": "..."}                — переименовать экран
+  {"cmd": "group", "group": "..."}              — группа экранов (для команд сразу нескольким)
+  {"cmd": "media", "name": "файл", "port": 8096, "size": N}  — скачать у Контроллера и показать
+  {"cmd": "fetch", ...}                         — только скачать (для расписания)
+  {"cmd": "schedule", "items": [...]}           — расписание вывода (schedule.py)
 """
 from __future__ import annotations
 
@@ -28,8 +32,9 @@ RECONNECT_SEC = 2.0
 
 class CollectorClient:
     def __init__(self, url: str, demo: str | None = None, *, control_port: int | None = None,
-                 info=None, discovery_port: int | None = None) -> None:
+                 info=None, discovery_port: int | None = None, cache_dir=None) -> None:
         self.discovery_port = discovery_port
+        self.cache_dir = Path(cache_dir) if cache_dir else Path(tempfile.gettempdir()) / "limit_cache"
         self.url = url
         self.demo = demo
         self.inbox: queue.Queue = queue.Queue()
@@ -102,21 +107,26 @@ class CollectorClient:
                     msg = json.loads(raw)
                 except ValueError:
                     continue
-                await self._command(msg)
+                await self._command(msg, ws.remote_address[0] if ws.remote_address else "127.0.0.1")
         except websockets.exceptions.WebSocketException:
             pass
         finally:
             self._controllers.discard(ws)
 
-    async def _command(self, msg: dict) -> None:
+    async def _command(self, msg: dict, peer: str = "127.0.0.1") -> None:
         cmd = msg.get("cmd")
+        if cmd in ("media", "fetch") and msg.get("name"):
+            ok = await asyncio.get_running_loop().run_in_executor(None, self._download, peer, msg)
+            if ok and cmd == "media":
+                self.inbox.put({"type": "_control", "cmd": "show", "widget": "media", "text": msg["name"]})
+            return
         if cmd == "collector" and msg.get("url"):
             self.url = str(msg["url"])
             log.info("controller: switch collector to %s", self.url)
             self.inbox.put({"type": "_control", "cmd": "collector", "url": self.url})
             if self._ws is not None:
                 await self._ws.close()             # цикл переподключится уже к новому адресу
-        elif cmd in ("show", "name"):
+        elif cmd in ("show", "name", "group", "schedule"):
             self.inbox.put({"type": "_control", **msg})
 
     def _status_json(self) -> str:
@@ -138,3 +148,30 @@ class CollectorClient:
                     await ws.send(msg)
                 except websockets.exceptions.WebSocketException:
                     self._controllers.discard(ws)
+
+    def _download(self, peer: str, msg: dict) -> bool:
+        """Файл у Контроллера: http://<его IP>:<порт>/<имя> -> cache/<имя>. Уже есть такого размера — не качаем."""
+        import urllib.parse
+        import urllib.request
+        name = Path(str(msg["name"])).name
+        dst = self.cache_dir / name
+        size = int(msg.get("size") or 0)
+        if dst.exists() and size and dst.stat().st_size == size:
+            return True
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        url = f"http://{peer}:{int(msg.get('port') or 8096)}/{urllib.parse.quote(name)}"
+        tmp = dst.with_suffix(dst.suffix + ".part")
+        try:
+            with urllib.request.urlopen(url, timeout=15) as r, open(tmp, "wb") as f:
+                while chunk := r.read(1 << 20):
+                    f.write(chunk)
+            tmp.replace(dst)
+            log.info("media downloaded: %s (%d bytes)", name, dst.stat().st_size)
+            return True
+        except OSError as e:
+            log.warning("media download failed %s: %s", url, e)
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            return False

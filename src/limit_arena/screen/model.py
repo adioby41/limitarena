@@ -204,7 +204,7 @@ class ScreenModel:
                          "best": best or cur.get("best", "")}
 
     # ---------- команды Контроллера ----------
-    OVERRIDES = ("winner", "top3", "blank", "text", "logo")
+    OVERRIDES = ("winner", "top3", "blank", "text", "logo", "media")
 
     def command(self, widget: str, text: str = "", now: float | None = None) -> None:
         """widget: winner | top3 | blank | text | logo | live (снять команду, вернуть live)."""
@@ -327,7 +327,19 @@ class ScreenModel:
             return {**base, "mode": "text", "text": o.get("text", ""), "override": w}
         if w == "blank":
             return {**base, "mode": "blank", "override": w}
+        if w == "media":
+            name = o.get("text", "")
+            kind = "video" if name.lower().rsplit(".", 1)[-1] in ("mp4", "mov", "m4v", "webm", "avi", "mkv", "wmv") else "image"
+            return {**base, "mode": "media", "media": name, "mediaKind": kind, "override": w}
         return {**base, "mode": "idle", "timeOfDay": "", "override": w}           # logo
+
+    def live_busy(self, now: float | None = None) -> bool:
+        """Идёт забег или попытка — событие расписания подождёт (ТЗ п. 6.10)."""
+        now = time.time() if now is None else now
+        if self.kind == "finish":
+            return self._clock_running(self.data.get("timer") or {}, now)
+        card = self.data.get("card") or {}
+        return card.get("slot") == "timer" and bool((card.get("timer") or {}).get("active"))
 
     # ---------- что рисовать ----------
     def view(self, now: float | None = None) -> dict:

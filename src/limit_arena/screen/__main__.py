@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> None:
             collector += ":8092"
 
     def save(**kw):
-        settings.update({k: v for k, v in kw.items() if v})
+        settings.update({k: v for k, v in kw.items() if v is not None})
         try:
             settings_path.write_text(json.dumps(settings, ensure_ascii=False, indent=1), encoding="utf-8")
         except OSError:
@@ -86,10 +86,15 @@ def main(argv: list[str] | None = None) -> None:
     control_port = None if a.control_port < 0 else (0 if a.demo else a.control_port)
 
     app = QGuiApplication(sys.argv[:1])
+    from PySide6.QtGui import QIcon
+    _ico = Path(__file__).resolve().parent.parent / "screen" / "assets" / "icons" / "screen.png"
+    if _ico.exists():
+        app.setWindowIcon(QIcon(str(_ico)))
     app.setApplicationName("LIMIT Экран")
     ScreenApp(app, url=collector, mode=a.mode, layout=a.layout, monitor=a.monitor,
               geometry=a.geometry, background=a.background, preview=a.preview, demo=a.demo,
-              control_port=control_port, ident={"id": settings["id"], "name": name}, on_settings=save)
+              control_port=control_port, ident={"id": settings["id"], "name": name, "group": settings.get("group", "")},
+              on_settings=save, cache_dir=home / "cache", schedule_items=settings.get("schedule"))
     sys.exit(app.exec())
 
 

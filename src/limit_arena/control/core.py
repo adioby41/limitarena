@@ -8,10 +8,14 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
+import shutil
 import threading
 import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import websockets
 
@@ -19,10 +23,19 @@ from ..net.discovery import DISCOVERY_PORT, Listener
 
 log = logging.getLogger("control")
 RECONNECT_SEC = 2.0
+MEDIA_PORT = 8096          # отсюда экраны скачивают картинки и видео
+
+
+class _QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        log.debug("media http: " + fmt, *args)
 
 
 class ControlCore:
-    def __init__(self, discovery_port: int = DISCOVERY_PORT) -> None:
+    def __init__(self, discovery_port: int = DISCOVERY_PORT, media_dir: Path | None = None,
+                 media_port: int = MEDIA_PORT) -> None:
+        self.media_dir = Path(media_dir) if media_dir else Path.cwd() / "media"
+        self.media_port = media_port
         self.listener = Listener(discovery_port)
         self.screens: dict[str, dict] = {}        # addr -> состояние экрана
         self.manual: set[str] = set()             # адреса, добавленные вручную (ip:порт)
@@ -33,6 +46,53 @@ class ControlCore:
         self._thread: threading.Thread | None = None
 
     # ---------- запуск ----------
+    def start_media_server(self) -> None:
+        """Папка media/ Контроллера по HTTP — экраны скачивают из неё файлы к себе в cache/."""
+        self.media_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            srv = ThreadingHTTPServer(("0.0.0.0", self.media_port),
+                                      functools.partial(_QuietHandler, directory=str(self.media_dir)))
+        except OSError as e:
+            log.warning("media server: порт %d занят: %s", self.media_port, e)
+            return
+        self.media_port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, name="media-http", daemon=True).start()
+        log.info("media server on port %d (%s)", self.media_port, self.media_dir)
+
+    def add_media(self, path: str) -> str | None:
+        """Положить файл в media/ (копия), вернуть имя. Имя файла — только буквы/цифры/._- ."""
+        src = Path(path)
+        if not src.is_file():
+            return None
+        self.media_dir.mkdir(parents=True, exist_ok=True)
+        dst = self.media_dir / src.name
+        if src.resolve() != dst.resolve():
+            shutil.copy2(src, dst)
+        return dst.name
+
+    def send_media(self, addr: str, name: str, fetch_only: bool = False) -> None:
+        f = self.media_dir / name
+        if not f.is_file():
+            return
+        self.send(addr, {"cmd": "fetch" if fetch_only else "media", "name": name,
+                         "port": self.media_port, "size": f.stat().st_size})
+
+    def set_group(self, addr: str, group: str) -> None:
+        self.send(addr, {"cmd": "group", "group": group})
+
+    def set_schedule(self, addr: str, items: list[dict]) -> None:
+        for it in items:                              # файлы из расписания — заранее на экран
+            if it.get("widget") == "media" and it.get("name"):
+                self.send_media(addr, it["name"], fetch_only=True)
+        self.send(addr, {"cmd": "schedule", "items": items})
+
+    def targets(self, group: str) -> list[str]:
+        """Адреса экранов группы ("" — все)."""
+        return [a for a, s in self.screens.items() if not group or (s.get("group") or "") == group]
+
+    def groups(self) -> list[str]:
+        return sorted({s.get("group") for s in self.screens.values() if s.get("group")})
+
     def start_thread(self) -> None:
         self._thread = threading.Thread(target=lambda: asyncio.run(self.run()), name="control-core", daemon=True)
         self._thread.start()

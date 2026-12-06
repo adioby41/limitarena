@@ -45,7 +45,7 @@ Item {
         // косые полосы справа — фирменный мотив LIMIT, очень тёмные, не мешают цифрам
         Item {
             // под логотипом полос нет — брендбук: логотип не ставим на пёстрый фон
-            visible: root.view && ["idle", "blank", "winner", "top3", "text"].indexOf(root.view.mode) < 0
+            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media"].indexOf(root.view.mode) < 0
             x: 176 * th.u; y: 0; width: 160 * th.u; height: 168 * th.u
             clip: true
             Repeater {
@@ -61,14 +61,14 @@ Item {
         }
         // полоса шапки и лаймовая метка слева
         Rectangle {
-            visible: root.view && ["idle", "blank", "winner", "top3", "text"].indexOf(root.view.mode) < 0
+            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media"].indexOf(root.view.mode) < 0
             x: 0; y: 0; width: 336 * th.u; height: 32 * th.u
             gradient: Gradient { orientation: Gradient.Horizontal
                 GradientStop { position: 0; color: "#1A1A1A" }
                 GradientStop { position: 1; color: "#0A0A0A" } }
         }
         Rectangle {
-            visible: root.view && ["idle", "blank", "winner", "top3", "text"].indexOf(root.view.mode) < 0
+            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media"].indexOf(root.view.mode) < 0
             x: 0; y: 6 * th.u; width: 4 * th.u; height: 20 * th.u
             color: th.accent
         }
@@ -83,6 +83,7 @@ Item {
                 if (m === "top3") return top3;
                 if (m === "text") return textCard;
                 if (m === "blank") return blank;
+                if (m === "media") return media;
                 return idle;
             }
         }
@@ -119,5 +120,6 @@ Item {
     Component { id: top3; Top3 { view: root.view; theme: th } }
     Component { id: textCard; TextCard { view: root.view; theme: th } }
     Component { id: blank; Item {} }
+    Component { id: media; Media { view: root.view; theme: th; muted: !root.interactive } }
     Component { id: idle; Idle { view: root.view; theme: th; compact: true } }
 }

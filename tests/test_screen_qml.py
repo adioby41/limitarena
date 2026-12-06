@@ -49,6 +49,7 @@ VIEWS = [
               {"place": "3", "surname": "ШАГОВА", "result": "7.63"}]},
     {"mode": "text", "text": "Награждение через 10 минут", "connected": True},
     {"mode": "blank", "connected": True},
+    {"mode": "media", "media": "logo.png", "mediaKind": "image", "connected": True},
     {"mode": "clock", "eventName": "100 м", "heatLabel": "Забег 1", "clockText": "7.6", "rows": [],
      "official": False, "wind": "", "windOver": False, "message": "", "connected": True},
 ]

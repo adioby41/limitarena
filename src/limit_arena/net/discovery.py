@@ -71,8 +71,21 @@ class Listener:
         self._transport = None
 
     def _on(self, msg: dict) -> None:
-        msg["seen"] = time.time()
-        self.nodes[(msg["role"], str(msg.get("id")))] = msg
+        """Один узел может слышаться с нескольких адресов (у ноутбука Wi-Fi и кабель, VPN):
+        держим первый адрес, пока он жив, — иначе один экран появился бы дважды."""
+        now = time.time()
+        key = (msg["role"], str(msg.get("id")))
+        old = self.nodes.get(key)
+        ips = set(old.get("ips", [])) if old else set()
+        ips.add(msg["ip"])
+        if old and old["ip"] != msg["ip"] and now - old.get("ip_seen", 0) <= STALE_SEC:
+            msg["ip"] = old["ip"]
+            msg["ip_seen"] = old["ip_seen"]
+        else:
+            msg["ip_seen"] = now
+        msg["ips"] = sorted(ips)
+        msg["seen"] = now
+        self.nodes[key] = msg
 
     async def start(self) -> None:
         loop = asyncio.get_running_loop()

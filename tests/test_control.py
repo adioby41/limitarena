@@ -78,3 +78,13 @@ def test_controller_drives_screen():
     scr.status = {"view": {"mode": "winner"}, "connected": True}
     assert wait(lambda: core.screens[addr].get("view", {}).get("mode") == "winner")
     assert core.add_manual("bad:port") is None and core.add_manual("10.0.0.5") == "10.0.0.5:8094"
+
+
+def test_same_screen_on_two_interfaces_is_one():
+    lst = discovery.Listener(0)
+    msg = {"limit": 1, "role": "screen", "id": "abc", "name": "Табло", "port": 8094}
+    import json
+    for ip in ("192.168.0.194", "192.168.5.100", "192.168.0.194", "192.168.5.100"):
+        lst._on(discovery.decode(json.dumps(msg).encode(), (ip, 1)))
+    alive = lst.alive("screen")
+    assert len(alive) == 1 and alive[0]["ip"] == "192.168.0.194" and alive[0]["ips"] == ["192.168.0.194", "192.168.5.100"]

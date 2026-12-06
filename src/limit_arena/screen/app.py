@@ -31,19 +31,26 @@ class ScreenApp:
     def __init__(self, app: QGuiApplication, *, url: str, mode: str, layout: str,
                  monitor: str | None, geometry: tuple[int, int, int, int] | None,
                  background: str, preview: bool | None, demo: str | None,
-                 control_port: int | None = None, ident=None, on_settings=None) -> None:
+                 control_port: int | None = None, ident=None, on_settings=None,
+                 cache_dir=None, schedule_items=None) -> None:
         self.app = app
-        self.ident = ident or {}                    # {"id", "name"} — для Контроллера
+        self.ident = ident or {}                    # {"id", "name", "group"} — для Контроллера
         self.on_settings = on_settings or (lambda **kw: None)
+        from . import schedule as _sch
+        self._sch = _sch
+        self.schedule = _sch.clean(schedule_items or [])
+        self._sch_done = ""                          # первым тиком применится последнее прошедшее событие
+        self._sch_pending = None
         self.mode = mode
         self.monitor = monitor
         self.geometry = geometry
         self.model = ScreenModel()
         self.sv = ScreenView()
-        self.client = CollectorClient(url, demo=demo, control_port=control_port,
+        self.client = CollectorClient(url, demo=demo, control_port=control_port, cache_dir=cache_dir,
                                       info=lambda: {"id": self.ident.get("id", ""),
                                                     "name": self.ident.get("name", ""),
-                                                    "mode": self.mode})
+                                                    "group": self.ident.get("group", ""),
+                                                    "mode": self.mode, "schedule": self.schedule})
         self.screen_id: str | None = None
         self._full_once = False
 
@@ -52,7 +59,7 @@ class ScreenApp:
             layout = "compact" if (h <= 240 and w / max(h, 1) < 3) else "standard"
         self.layout = layout
 
-        self.out = make_view(self.sv, layout, background, transparent=(mode == "overlay"))
+        self.out = make_view(self.sv, layout, background, transparent=(mode == "overlay"), media_dir=cache_dir)
         self.out.setTitle("LIMIT Экран")
         flags = Qt.Window if mode == "window" else Qt.FramelessWindowHint
         if mode in ("led", "overlay"):
@@ -67,7 +74,7 @@ class ScreenApp:
             preview = target is not QGuiApplication.primaryScreen() and mode not in ("overlay", "window")
         self.pv = None
         if preview:
-            self.pv = make_view(self.sv, layout, background)
+            self.pv = make_view(self.sv, layout, background, media_dir=cache_dir)
             self.pv.setTitle("LIMIT Экран — предпросмотр")
             base_w, base_h = (336, 168) if layout == "compact" else (1920, 1080)
             k = 640 / base_w if layout == "compact" else 0.4
@@ -148,6 +155,7 @@ class ScreenApp:
             else:
                 self.model.apply(msg)
             changed = True
+        self._tick_schedule()
         view = self.model.view(now=time.time())       # часы «встают» по таймауту и без новых кадров
         # Контроллеру — что показано сейчас (тот же кадр рисуется у него в предпросмотре)
         self.client.status = {"view": view, "connected": self.model.connected, "node": self.model.node,
@@ -169,5 +177,28 @@ class ScreenApp:
         elif cmd == "name" and msg.get("name"):
             self.ident["name"] = str(msg["name"])[:40]
             self.on_settings(name=self.ident["name"])
+        elif cmd == "group":
+            self.ident["group"] = str(msg.get("group") or "")[:30]
+            self.on_settings(group=self.ident["group"])
+        elif cmd == "schedule":
+            self.schedule = self._sch.clean(msg.get("items"))
+            self._sch_done = f"{time.strftime('%Y-%m-%d')} {time.strftime('%H:%M')}"   # новое — с текущей минуты
+            self._sch_pending = None
+            self.on_settings(schedule=self.schedule)
+            log.info("schedule: %d items", len(self.schedule))
         elif cmd == "collector":
             self.on_settings(collector=msg.get("url"))
+
+    def _tick_schedule(self) -> None:
+        import datetime as dt
+        item, key = self._sch.due(self.schedule, dt.datetime.now(), self._sch_done)
+        if item is not None:
+            self._sch_done = key
+            self._sch_pending = item
+        it = self._sch_pending
+        if it is None or self.model.live_busy():          # забег / попытка — ждём (ТЗ п. 6.10)
+            return
+        self._sch_pending = None
+        log.info("schedule %s: %s", it["at"], it["widget"])
+        self.model.command(it["widget"], it.get("name") if it["widget"] == "media" else it.get("text", ""),
+                           now=time.time())
