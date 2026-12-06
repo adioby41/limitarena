@@ -8,7 +8,7 @@ Row {
     property string marks: ""
     property int current: -1
     property real s: 18
-    spacing: 7 * theme.u * s / 18
+    spacing: s * 7 / 18          // s уже в пикселях экрана (×u) — второй раз на u не умножать
     readonly property var items: {
         var out = [];
         for (var i = 0; i < 3; i++) {
