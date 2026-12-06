@@ -49,6 +49,8 @@ VIEWS = [
               {"place": "3", "surname": "ШАГОВА", "result": "7.63"}]},
     {"mode": "text", "text": "Награждение через 10 минут", "connected": True},
     {"mode": "blank", "connected": True},
+    {"mode": "chase", "connected": True, "clockText": "14:12.3", "eventName": "Бег 5000 м", "heatLabel": "Забег 1",
+     "rows": [{"place": "1", "surname": "БОСКИН", "time": "14:01.20"}, {"place": "2", "surname": "ЛАПУН", "time": "14:15.30"}]},
     {"mode": "media", "media": "logo.png", "mediaKind": "image", "connected": True},
     {"mode": "clock", "eventName": "100 м", "heatLabel": "Забег 1", "clockText": "7.6", "rows": [],
      "official": False, "wind": "", "windOver": False, "message": "", "connected": True},

@@ -195,3 +195,59 @@ def test_field_podium_ranks_by_rules_not_stale_places(tmp_path):
     ev = next(e for e in m.data["events"] if e["subtype"] == "jump_v")
     rk = m.field_ranking(ev["event_no"], ev["round"], True)
     assert [(r["place"], r["name"].split()[-1], r["best"]) for r in rk][:2] == [(1, "Селиверстов", "1.25"), (2, "Сергеев", "1.10")]
+
+
+def test_event_distance():
+    from limit_arena.screen.model import event_distance
+    assert event_distance("Бег 5000 м · Мужчины") == 5000
+    assert event_distance("3000 м с/п юниоры U20") == 3000
+    assert event_distance("Ходьба 20 км") == 20000
+    assert event_distance("Эстафета 4х400") == 400
+    assert event_distance("Бег 400 шт") == 400
+
+
+def _race(tmp_path):
+    col = Collector(Config(home=tmp_path, kind="finish", raw=False))
+    m = ScreenModel()
+    m.apply(json.loads(col.snapshot_msg()), now=0)
+    m.connected = True
+    st = {"t": 0.0}
+
+    def feed(ch, text, t):
+        m.apply({"type": "delta", "items": col.feed(ch, text.encode("utf-16le"))}, now=t)
+
+    def run_to(t):                     # часы Lynx тикают каждые 0.5 с
+        while st["t"] + 0.5 <= t:
+            st["t"] += 0.5
+            feed("timer", demo.finish_time(f"{st['t']:.1f}"), st["t"])
+    return m, feed, run_to
+
+
+def test_long_race_winner_then_chase_then_results(tmp_path):
+    m, feed, run_to = _race(tmp_path)
+    run_to(100.0)
+    p1 = [{"lane": 1, "bib": "1", "name": "ПЕТРОВ", "place": 1, "time": "14:01.20"}]
+    feed("results", demo.finish_page("Results", "ПРЕДВАРИТЕЛЬНЫЕ", "Бег 5000 м", "", 1, 1, 1, p1), 100.2)
+    run_to(101.0)
+    assert m.view(now=101.0)["mode"] == "finish"                        # 10 с — победитель
+    run_to(111.0)
+    v = m.view(now=111.0)
+    assert v["mode"] == "chase" and v["clockText"] == "111.0" and len(v["rows"]) == 1
+    p2 = p1 + [{"lane": 2, "bib": "2", "name": "СИДОРОВ", "place": 2, "time": "14:15.30"}]
+    feed("results", demo.finish_page("Results", "ПРЕДВАРИТЕЛЬНЫЕ", "Бег 5000 м", "", 1, 1, 1, p2), 115.2)
+    run_to(116.0)
+    v = m.view(now=116.0)
+    assert v["mode"] == "chase" and [r["surname"] for r in v["rows"]] == ["ПЕТРОВ", "СИДОРОВ"]
+    assert m.view(now=118.0)["mode"] == "results"                       # время встало — итог
+
+
+def test_short_race_unchanged(tmp_path):
+    m, feed, run_to = _race(tmp_path)
+    run_to(110.0)
+    p = [{"lane": 1, "bib": "1", "name": "ПЕТРОВ", "place": 1, "time": "1:50.20"},
+         {"lane": 2, "bib": "2", "name": "СИДОРОВ", "place": 2, "time": "1:51.00"}]
+    feed("results", demo.finish_page("Results", "ПРЕДВАРИТЕЛЬНЫЕ", "Бег 1500 м", "", 1, 1, 1, p), 110.2)
+    run_to(111.0)
+    assert m.view(now=111.0)["mode"] == "finish"
+    run_to(125.0)
+    assert m.view(now=125.0)["mode"] != "chase"

@@ -84,7 +84,7 @@ Item {
             sourceComponent: {
                 var m = root.view ? root.view.mode : "idle";
                 if (m === "field") return field;
-                if (m === "clock" || m === "start" || m === "results" || m === "finish") return run;
+                if (m === "clock" || m === "start" || m === "results" || m === "finish" || m === "chase") return run;
                 if (m === "winner") return winner;
                 if (m === "top3") return top3;
                 if (m === "text") return textCard;

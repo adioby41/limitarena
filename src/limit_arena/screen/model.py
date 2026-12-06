@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 
 CLOCK_STALE_SEC = 1.0          # кадров нет дольше — часы остановлены (после «Стоп»)
 STOP_HOLD_SEC = 120.0          # остановившееся время держим на табло до результатов, но не дольше
+LONG_RACE_M = 1700            # длиннее — «погоня»: победитель, следующие по одному, внизу время забега
+WINNER_SEC = 10.0             # на длинных: карточка победителя столько секунд
 FINISH_SEC = 6.0               # после финиша: сначала карточка победителя забега, потом таблица
 YELLOW_SEC = 15                # ≤15 с на попытку — по правилам поднимается жёлтый флаг
 MESSAGE_SEC = 10.0             # сообщение судьи поверх раскладки
@@ -88,6 +90,19 @@ def event_title(name: str | None) -> str:
 _TIME = re.compile(r"^(?:(\d+):)?(\d+)\.(\d+)$")
 
 
+def event_distance(name: str | None) -> int:
+    """Дистанция в метрах из названия вида: «Бег 5000 м», «3000 м с/п», «Ходьба 20 км». 0 — не понять."""
+    import re
+    s = (name or "").lower().replace(",", ".")
+    best = 0
+    for m in re.finditer(r"(\d+(?:\.\d+)?)\s*(км|km)?", s):
+        v = float(m.group(1)) * (1000 if m.group(2) else 1)
+        if s[max(0, m.start() - 1):m.start()] == "u":              # U20 — не дистанция
+            continue
+        best = max(best, int(v))
+    return best
+
+
 def time_hundredths(t: str | None) -> str:
     """Время как прислал FinishLynx. Тысячные (56.441 / 56.444) Lynx даёт, когда разводит
     равных по сотым, — по правилам они и выводятся. Дописываем только одну цифру: 12.9 -> 12.90."""
@@ -112,6 +127,7 @@ class ScreenModel:
     heat_at: float = 0.0                   # когда пришёл последний забег
     clock_started_at: float = 0.0          # первый кадр идущего времени после паузы
     message_at: float = 0.0
+    _winner_seen: dict = field(default_factory=dict)   # забег -> когда появился победитель
     # команда Контроллера поверх live: winner / top3 / blank / text / logo (ТЗ п. 6.6, 6.10)
     override: dict | None = None
 
@@ -158,6 +174,7 @@ class ScreenModel:
                 d["timer"] = dict(it, received=now)
                 if not it.get("pre_start") and not it.get("stopped") and not running_before:
                     self.clock_started_at = now
+                    self._winner_seen.clear()          # новый старт — победитель снова 10 с
             else:
                 d["timer"] = it
         elif t == "attempt":
@@ -185,6 +202,8 @@ class ScreenModel:
                           != (h["event_no"], h["round"], h["heat"], h["kind"])] + [h]
             d["current"] = {"key": it["key"], "kind": it["kind"]}
             self.heat_at = now
+            if h["kind"] == "results" and any(str(l.get("place") or "") == "1" for l in h["lines"]):
+                self._winner_seen.setdefault((h["event_no"], h["round"], h["heat"]), now)
         elif t == "clear":
             d["current"] = None
             self.heat_at = now
@@ -441,9 +460,18 @@ class ScreenModel:
         out["clockStopped"] = stopped
         rows = self._rows(heat) if heat else []
         only_winner = (heat and heat["kind"] == "results" and len(rows) == 1 and rows[0]["place"] == "1")
-        if results_fresh and only_winner:
+        long_race = bool(heat) and event_distance(heat["name"]) > LONG_RACE_M
+        first_at = None
+        if results_fresh and rows and rows[0]["place"] == "1":
+            hk = (heat["event_no"], heat["round"], heat["heat"])
+            first_at = self._winner_seen.setdefault(hk, now)
+        if results_fresh and long_race and running and first_at is not None:
+            # длинная дистанция, бегут ещё: 10 с победитель, затем «погоня»
+            mode = "finish" if now - first_at <= WINNER_SEC else "chase"
+        elif results_fresh and only_winner:
             mode = "finish"                    # оценён пока только победитель — его карточка
-        elif results_fresh and self.clock_started_at > 0 and now - self.heat_at <= FINISH_SEC:
+        elif (results_fresh and self.clock_started_at > 0 and now - self.heat_at <= FINISH_SEC
+              and not (long_race and first_at is not None and now - first_at > WINNER_SEC)):
             mode = "finish"                    # забег только что закончился — победитель крупно
         elif results_fresh:
             mode = "results"
@@ -454,7 +482,7 @@ class ScreenModel:
         else:
             mode = "idle"
         out["mode"] = mode
-        out["clockText"] = timer.get("text", "") if mode == "clock" else ""
+        out["clockText"] = timer.get("text", "") if mode in ("clock", "chase") else ""
         if heat:
             out.update(eventName=event_title(heat["name"]), heatLabel=f"Забег {heat['heat']}",
                        official=bool(heat["official"]), wind=heat.get("wind") or "",

@@ -26,7 +26,7 @@ Item {
         }
         Rectangle {
             id: live
-            visible: w.mode === "clock" && !view.clockStopped
+            visible: (w.mode === "clock" || w.mode === "chase") && !view.clockStopped
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             width: 14 * u; height: width; radius: width / 2; color: theme.red
             SequentialAnimation on opacity {
@@ -49,7 +49,7 @@ Item {
         fontPx: 118 * u
     }
     Item {                                           // «бегун» по дорожке
-        visible: w.mode === "clock" && !view.clockStopped
+        visible: (w.mode === "clock" || w.mode === "chase") && !view.clockStopped
         x: 0; y: 160 * u; width: 336 * u; height: 4 * u
         clip: true
         Rectangle { anchors.fill: parent; color: "#1E1E1E" }
@@ -112,6 +112,35 @@ Item {
             x: 10 * u; y: (w.winner ? 78 : 34) * u; width: 316 * u
             theme: w.theme; visibleRows: w.winner ? 2 : 3
             rows: w.mode === "results" ? (w.winner ? w.rows.slice(1) : w.rows) : []
+        }
+    }
+
+    // ---------- длинные дистанции (> 1700 м), бегут ещё: победитель / следующие по одному / время ----------
+    Item {
+        visible: w.mode === "chase"
+        anchors.fill: parent
+        AthleteRow {
+            x: 10 * u; y: 34 * u; width: 316 * u
+            theme: w.theme; fs: 30; box: 34
+            visible: !!w.winner
+            place: "1"
+            surname: w.winner ? (w.winner.surname || "") : ""
+            flag: w.winner ? (w.winner.flag || "") : ""
+            flagLabel: w.winner ? (w.winner.flagLabel || "") : ""
+            rightText: w.winner ? (w.winner.time || "") : ""
+        }
+        ScrollList {                                 // 2-я строка: 2, 3, 4… по очереди
+            x: 10 * u; y: 78 * u; width: 316 * u
+            theme: w.theme; visibleRows: 1
+            rows: w.mode === "chase" && w.winner ? w.rows.slice(1) : []
+        }
+        RollClock {                                  // 3-я строка: время забега идёт
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 122 * u + (38 * u - height) / 2
+            theme: w.theme
+            text: w.mode === "chase" ? (view.clockText || "") : ""
+            stopped: false
+            fontPx: 36 * u
         }
     }
 
