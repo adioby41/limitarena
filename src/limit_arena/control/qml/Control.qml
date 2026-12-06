@@ -39,6 +39,21 @@ Rectangle {
     readonly property var schedWidgets: [["live", "Live"], ["logo", "Логотип"], ["blank", "Пусто"], ["text", "Текст"],
                                          ["media", "Картинка / видео"], ["winner", "Победитель"], ["top3", "Топ-3"]]
     property string group: ""            // выбранная группа; "" — все экраны
+    // что показано на экране одним словом: live | winner | top3 | logo | blank | text | media | logos | item
+    function shownKey(s) {
+        var o = s.override || "";
+        if (o === "") return "live";
+        if (o === "item") return (s.view && s.view.mode === "slider") ? "logos" : "item";
+        return o;
+    }
+    // одинаково на всех экранах группы (на связи) — эта кнопка горит, пока кто-то не переключится
+    readonly property string groupShown: {
+        var keys = screens.filter(function(s) { return s.online && (group === "" || s.group === group) })
+                          .map(shownKey);
+        if (!keys.length) return "";
+        for (var i = 1; i < keys.length; i++) if (keys[i] !== keys[0]) return "";
+        return keys[0];
+    }
     readonly property int shown: screens.filter(function(s) { return root.group === "" || s.group === root.group }).length
 
     FontLoader { id: osw; source: assetsUrl + "/fonts/Oswald-Bold.ttf" }
@@ -611,10 +626,12 @@ Rectangle {
                        verticalAlignment: Text.AlignVCenter; width: Math.min(implicitWidth, 220); elide: Text.ElideRight }
                 Repeater {
                     model: root.widgets
-                    Pill { label: modelData[1]; onClicked: root.guard(root.group, modelData[0], "") }
+                    Pill { label: modelData[1]; active: root.groupShown === modelData[0]
+                           onClicked: root.guard(root.group, modelData[0], "") }
                 }
-                Pill { label: "Логотипы"; onClicked: root.guard(root.group, "logos", "") }
-                Pill { label: "Медиа…"; onClicked: mediaPop.openFor("group:" + root.group, root.group || "все экраны") }
+                Pill { label: "Логотипы"; active: root.groupShown === "logos"; onClicked: root.guard(root.group, "logos", "") }
+                Pill { label: "Медиа…"; active: root.groupShown === "media"
+                       onClicked: mediaPop.openFor("group:" + root.group, root.group || "все экраны") }
                 Pill { label: "Программа"; onClicked: progPop.openFor("group:" + root.group, root.group || "все экраны", null) }
                 Pill { label: "Расписание"; onClicked: schedPop.openFor("group:" + root.group, root.group || "все экраны", []) }
                 Row {
@@ -625,7 +642,8 @@ Rectangle {
                         placeholderText: "Текст на экраны группы"
                         onAccepted: allTextBtn.clicked()
                     }
-                    Pill { id: allTextBtn; label: "Текст"; onClicked: if (allText.text) root.guard(root.group, "text", allText.text) }
+                    Pill { id: allTextBtn; label: "Текст"; active: root.groupShown === "text"
+                           onClicked: if (allText.text) root.guard(root.group, "text", allText.text) }
                 }
             }
         }
