@@ -85,7 +85,7 @@ def event_title(name: str | None) -> str:
     return _GROUP.sub(r" · \1", n)
 
 
-_TIME = re.compile(r"^(?:(\d+):)?(\d+)\.(\d{3,})$")
+_TIME = re.compile(r"^(?:(\d+):)?(\d+)\.(\d+)$")
 
 
 def time_hundredths(t: str | None) -> str:
@@ -96,6 +96,8 @@ def time_hundredths(t: str | None) -> str:
     if not m:
         return s
     mins, secs, frac = m.group(1), int(m.group(2)), m.group(3)
+    if len(frac) < 2:
+        frac = frac.ljust(2, "0")                                  # «12.9» -> «12.90»
     hund = int(frac[:2]) + (1 if int(frac[2:] or 0) > 0 else 0)
     if hund >= 100:
         hund -= 100
@@ -322,6 +324,7 @@ class ScreenModel:
                          "reaction": l.get("reaction") or "",
                          "reactionWarn": rt is not None and 0 < rt < REACTION_LIMIT})
 
+        rows = [r for r in rows if r["name"].strip() or r["bib"].strip()]    # пустые строки Lynx не выводим
         for r in rows:
             r["surname"], r["initial"] = split_name(r["name"])
             r["flag"] = flag_key(r["team"])

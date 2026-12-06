@@ -151,6 +151,7 @@ def test_time_hundredths_rounds_up():
     assert time_hundredths("1.22") == "1.22" and time_hundredths("56.441") == "56.45"
     assert time_hundredths("8:47.570") == "8:47.57" and time_hundredths("59.991") == "60.00"
     assert time_hundredths("1:59.991") == "2:00.00" and time_hundredths("") == ""
+    assert time_hundredths("12.9") == "12.90" and time_hundredths("12.877") == "12.88"
 
 
 def test_camera_file_heat_without_number_is_not_clear(tmp_path):
