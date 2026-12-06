@@ -1,7 +1,10 @@
 """LimitCollector: приём с Lynx по 127.0.0.1, база, раздача экранам по WebSocket.
 
 Типы узла: field (FieldLynx: результаты 1956 + таймер 1955, Сборщик подключается)
-и finish (FinishLynx по ResulTV.lss: FinishLynx сам подключается к 127.0.0.1:2000).
+и finish (FinishLynx по limit_arena_finish.lss: FinishLynx сам подключается двумя
+табло — результаты и стартовые на 127.0.0.1:2000, бегущее время на 127.0.0.1:2030;
+у одного табло с включённым «Время работы» стартовые и результаты не уходят —
+проверено на FinishLynx 06.12.2026, так же устроен портал: 2011 и 2031).
 Ключ комплекта и выбор сетевого интерфейса (ТЗ, п. 2.1, 2.5) — этап «Сеть».
 """
 from __future__ import annotations
@@ -37,6 +40,7 @@ class Config:
     results_port: int = 1956
     timer_port: int = 1955
     finish_port: int = 2000
+    finish_timer_port: int = 2030
     listen: bool = False               # обратный режим: Сборщик слушает
     ws_host: str = "0.0.0.0"
     ws_port: int = 8092
@@ -67,7 +71,7 @@ class Collector:
         self.store = Store(day_file(self.data_dir))
         state_cls = FinishState if cfg.kind == "finish" else FieldState
         self.state = state_cls(self.store, cfg.home / "event_types.json")
-        names = ("results",) if cfg.kind == "finish" else ("results", "timer")
+        names = ("results", "timer")
         self.channels = {n: Channel(n, LynxStreamParser(cfg.encoding), self._new_asm(n)) for n in names}
         self._timer_hint = False
         self.clients: set = set()
@@ -184,7 +188,7 @@ class Collector:
         return await asyncio.start_server(handle, self.cfg.host, port)
 
     async def replay(self, path: Path, speed: float = 1.0, loop: bool = False) -> None:
-        channel = "results" if self.cfg.kind == "finish" else channel_of(path)
+        channel = channel_of(path)
         while True:
             self.reset_channel(channel)
             last = 0.0
@@ -208,11 +212,13 @@ class Collector:
                 return
 
     def _silent_hint(self, channel: str) -> str:
+        if self.cfg.kind == "finish" and channel == "timer":
+            return ("Это нормально, пока не запущено время забега: табло limit_time шлёт только "
+                    "бегущее время. Проверьте: Табло -> Старт (Alt+R).")
         if self.cfg.kind == "finish":
             return ("Это нормально, пока в FinishLynx ничего не происходит: данные идут только "
-                    "при событиях. Для проверки откройте забег и выведите на табло стартовый "
-                    "протокол, запустите время (старт) или выведите результаты. Если и тогда "
-                    "пусто — проверьте у табло limit скрипт ResulTV.lss и статус «Отображает».")
+                    "при событиях. Откройте забег — уйдёт стартовый протокол. Если пусто — у табло "
+                    "limit «Время работы» должно быть «Выкл.» (время идёт через табло limit_time).")
         if self.cfg.listen:
             return ("Это нормально, пока на секторе нет событий. Вызовите спортсмена или "
                     "запустите таймер попытки. Если и тогда пусто — проверьте скрипт табло "
@@ -242,8 +248,10 @@ class Collector:
                 if (not c.connected and (self.cfg.listen or self.cfg.kind == "finish")
                         and time.time() - self.started > silent_after and f"wait-{n}" not in warned):
                     warned.add(f"wait-{n}")
-                    port = self.cfg.finish_port if self.cfg.kind == "finish" else \
-                        (self.cfg.results_port if n == "results" else self.cfg.timer_port)
+                    if self.cfg.kind == "finish":
+                        port = self.cfg.finish_port if n == "results" else self.cfg.finish_timer_port
+                    else:
+                        port = self.cfg.results_port if n == "results" else self.cfg.timer_port
                     log.warning("%s: Lynx ещё не подключился. Проверьте в Lynx табло этого канала: "
                                 "network (connect), IP 127.0.0.1, порт %d, Юникод; после правки "
                                 "настроек FieldLynx нужен перезапуск.", n, port)
@@ -263,7 +271,9 @@ class Collector:
             tasks.append(self.demo(loop=True))
         elif self.cfg.kind == "finish":
             await self._listen("results", self.cfg.finish_port)
-            log.info("waiting for FinishLynx on %s:%d", self.cfg.host, self.cfg.finish_port)
+            await self._listen("timer", self.cfg.finish_timer_port)
+            log.info("waiting for FinishLynx on %s:%d (результаты) and %d (время)",
+                     self.cfg.host, self.cfg.finish_port, self.cfg.finish_timer_port)
         elif self.cfg.listen:
             await self._listen("results", self.cfg.results_port)
             await self._listen("timer", self.cfg.timer_port)

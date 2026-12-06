@@ -38,6 +38,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--results-port", type=int, default=1956)
     p.add_argument("--timer-port", type=int, default=1955)
     p.add_argument("--finish-port", type=int, default=2000)
+    p.add_argument("--finish-timer-port", type=int, default=2030)
     p.add_argument("--listen", action="store_true", help="обратный режим: ждать подключения Lynx")
     p.add_argument("--ws-port", type=int, default=8092)
     p.add_argument("--keep-days", default="14", help="7 / 14 / 30 / never")
@@ -56,7 +57,7 @@ def main(argv: list[str] | None = None) -> None:
                                   logging.StreamHandler()])
     keep = None if a.keep_days == "never" else int(a.keep_days)
     cfg = Config(home=home, node=a.node, kind=a.kind, encoding=a.encoding,
-                 results_port=a.results_port, timer_port=a.timer_port, finish_port=a.finish_port,
+                 results_port=a.results_port, timer_port=a.timer_port, finish_port=a.finish_port, finish_timer_port=a.finish_timer_port,
                  listen=a.listen,
                  ws_port=a.ws_port, keep_days=keep)
     replay, speed = None, 1.0
@@ -79,7 +80,7 @@ def is_port_busy(e: OSError) -> bool:
 
 
 def port_busy_text(e: OSError) -> str:
-    port = next((p for p in ("8092", "2000", "2011", "1956", "1955") if p in str(e)), "")
+    port = next((p for p in ("8092", "2000", "2030", "2011", "1956", "1955") if p in str(e)), "")
     return (
         "\n" + "=" * 60 + "\n"
         f"ОШИБКА: порт {port} уже занят на этом компьютере.\n\n"

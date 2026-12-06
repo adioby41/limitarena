@@ -90,3 +90,25 @@ async def test_finishlynx_connects_to_collector(tmp_path):
         writer.close()
     srv.close(); ws_srv.close()
     assert list((tmp_path / "logs" / "raw").glob("*.raw"))
+
+
+async def test_finish_two_scoreboards_results_and_time(tmp_path):
+    """Табло limit (результаты, время выключено) + limit_time (только бегущее время)."""
+    col = Collector(Config(home=tmp_path, kind="finish", raw=True))
+    srv_r = await col._listen("results", 0)
+    srv_t = await col._listen("timer", 0)
+    pr, pt = srv_r.sockets[0].getsockname()[1], srv_t.sockets[0].getsockname()[1]
+    _, wr = await asyncio.open_connection("127.0.0.1", pr)
+    _, wt = await asyncio.open_connection("127.0.0.1", pt)
+    start = [{"lane": 4, "bib": "301", "name": "ПЕТРОВ", "team": "Минск"}]
+    wr.write(demo.finish_page("Starts", "ПРЕДВАРИТЕЛЬНЫЕ", "100 м", "", 1, 1, 1, start).encode("utf-16le"))
+    for t in ("0.0", "4.2", "9.9"):
+        wt.write(demo.finish_time(t).encode("utf-16le"))
+    wt.write(demo.finish_time("10.21", stopped=True).encode("utf-16le"))
+    await wr.drain(); await wt.drain()
+    await asyncio.sleep(0.3)
+    assert col.state.current == {"key": ["1", "1", "1"], "kind": "start"}
+    assert col.state.timer == "10.21" and col.state.timer_stopped
+    raws = sorted(p.name for p in (tmp_path / "logs" / "raw").glob("*.raw"))
+    assert len(raws) == 2 and any("timer" in r for r in raws)
+    wr.close(); wt.close(); srv_r.close(); srv_t.close()

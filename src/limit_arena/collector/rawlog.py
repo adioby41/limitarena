@@ -59,4 +59,4 @@ def read_records(path: Path, bin_chunk: int = 512, bin_interval: float = 0.05,
 
 def channel_of(path: Path) -> str:
     name = path.name.lower()
-    return "timer" if ("timer" in name or "field.lss" in name or "1955" in name) else "results"
+    return "timer" if ("timer" in name or "field.lss" in name or "1955" in name or "2030" in name) else "results"
