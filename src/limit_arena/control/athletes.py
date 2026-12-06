@@ -31,6 +31,7 @@ class Athletes:
         self.by_bib: dict[str, dict] = {}
         self.by_event: dict[tuple[str, str], dict] = {}
         self.by_name: dict[str, dict] = {}
+        self.records: dict[str, dict] = {}       # рекорд РБ по номеру вида Lynx (records.csv с портала)
         self.stamp = None
         self.load()
 
@@ -45,7 +46,7 @@ class Athletes:
                     p = PurePosixPath(n)
                     if n.endswith("/") or p.is_absolute() or ".." in p.parts:
                         continue
-                    if not (n == "athletes.csv" or (len(p.parts) == 2 and p.parts[0] == "photos")):
+                    if not (n in ("athletes.csv", "records.csv") or (len(p.parts) == 2 and p.parts[0] == "photos")):
                         continue
                     dst = self.folder.joinpath(*p.parts)
                     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -73,6 +74,7 @@ class Athletes:
         if zf.exists() and (not f.exists() or zf.stat().st_mtime > f.stat().st_mtime):
             self.unpack(zf)
         self.stamp = self._stamp()
+        self.records = self._records()
         if not f.exists():
             return 0
         raw = f.read_bytes()
@@ -102,14 +104,32 @@ class Athletes:
                 self.by_name[_key(a["surname"], a["firstname"])] = a
         return len(rows) - 1
 
+    def _records(self) -> dict[str, dict]:
+        """records.csv: вид;рекорд;кто;подпись — для линейки в секторе."""
+        f = self.folder / "records.csv"
+        if not f.exists():
+            return {}
+        try:
+            text = f.read_bytes().decode("utf-8-sig")
+        except (OSError, UnicodeDecodeError):
+            return {}
+        rows = list(csv.reader(io.StringIO(text), delimiter=";"))
+        out = {}
+        for r in rows[1:]:
+            if len(r) >= 2 and r[0].strip() and r[1].strip():
+                out[r[0].strip()] = {"mark": r[1].strip(), "who": (r[2] if len(r) > 2 else "").strip(),
+                                     "label": (r[3] if len(r) > 3 else "").strip() or "Рекорд РБ"}
+        return out
+
     def summary(self) -> str:
-        if not self.by_bib and not self.by_name:
+        if not self.by_bib and not self.by_name and not self.records:
             return f"Справка пустая. Папка: {self.folder}"
         n = len(self.by_bib) or len(self.by_name)
         pics = sum(1 for p in (self.folder / "photos").glob("*") if p.suffix.lower() in PHOTO_EXT) \
             if (self.folder / "photos").is_dir() else 0
         events = len({e for _, e in self.by_event})
-        return (f"Спортсменов: {n}" + (f", видов: {events}" if events else "") + f", фото: {pics}."
+        return (f"Спортсменов: {n}" + (f", видов: {events}" if events else "") + f", фото: {pics}"
+                + (f", рекордов РБ: {len(self.records)}" if self.records else "") + "."
                 f"\nПапка: {self.folder}")
 
     def import_file(self, src: Path) -> str:

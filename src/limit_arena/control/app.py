@@ -69,6 +69,7 @@ class ControlBridge(QObject):
                 "group": s.get("group", ""), "schedule": s.get("schedule") or [],
                 "program": s.get("program") or {"main": {"what": "live"}, "queue": [], "loop": False, "pos": -1},
                 "origin": s.get("origin", ""), "layout": s.get("layout", ""), "busy": bool(s.get("busy")), "qinfo": s.get("queue_info") or {"state": "none", "text": ""},
+                "ruler": s.get("ruler") or {},
                 "version": s.get("version", "")}
 
     def get_screens(self):
@@ -210,7 +211,9 @@ class ControlBridge(QObject):
         if a is None:
             return "Папки athletes нет."
         try:
-            return a.import_file(Path(QUrl(url).toLocalFile()))
+            msg = a.import_file(Path(QUrl(url).toLocalFile()))
+            self.core.push_records()
+            return msg
         except Exception:
             log.exception("спортсмены")
             return "Не удалось загрузить файл."
@@ -269,6 +272,15 @@ class ControlBridge(QObject):
     def resume(self, target: str) -> None:
         for a in self._targets(target):
             self.core.send(a, {"cmd": "resume"})
+
+    @Slot(str, str, str, bool, str)
+    def setRuler(self, addr: str, lo: str, hi: str, flip: bool, bg: str) -> None:
+        def num(x):
+            try:
+                return float(str(x).replace(",", "."))
+            except ValueError:
+                return None
+        self.core.set_ruler(addr, {"from": num(lo), "to": num(hi), "flip": bool(flip), "bg": bg})
 
     @Slot(str, str)
     def queueOp(self, target: str, op: str) -> None:

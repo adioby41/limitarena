@@ -370,6 +370,24 @@ class ControlCore:
         self.send(addr, {"cmd": "show", "widget": "item", "item": {**item, "what": "intro", "step": -1, "extra": extra}})
         return True
 
+    def ruler_records(self) -> dict:
+        ath = getattr(self, "athletes", None)
+        if ath is None:
+            return {}
+        ath.refresh()
+        return dict(ath.records)
+
+    def push_records(self) -> None:
+        recs = self.ruler_records()
+        for addr in list(self._ws):
+            self.send(addr, {"cmd": "ruler", "records": recs})
+
+    def set_ruler(self, addr: str, cfg: dict) -> None:
+        """Шкала линейки: метры у левого и правого края, направление, картинка фона."""
+        if cfg.get("bg"):
+            self.send_media(addr, cfg["bg"], fetch_only=True)
+        self.send(addr, {"cmd": "ruler", **{k: cfg[k] for k in ("from", "to", "flip", "bg") if k in cfg}})
+
     def intro_step(self, addr: str, step: str) -> None:
         self.send(addr, {"cmd": "intro", "step": step})
 
@@ -425,6 +443,9 @@ class ControlCore:
                     log.info("screen %s connected", addr)
                     if self.profile_chosen:
                         await ws.send(json.dumps({"cmd": "profile", "name": self.profile}, ensure_ascii=False))
+                    recs = self.ruler_records()
+                    if recs:                               # рекорды РБ — для линейки в секторе
+                        await ws.send(json.dumps({"cmd": "ruler", "records": recs}, ensure_ascii=False))
                     self.prefetch(addr)
                     async for raw in ws:
                         try:

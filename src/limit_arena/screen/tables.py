@@ -292,3 +292,51 @@ def _names(name) -> dict:
     if len(parts) == 1:
         return {"surname": parts[0].upper(), "firstname": ""}
     return {"surname": parts[-1].upper(), "firstname": " ".join(parts[:-1])}
+
+
+# ---------- линейка вдоль ямы (прыжки в длину и тройной) ----------
+def ruler_view(m: ScreenModel, records: dict | None = None, cfg: dict | None = None) -> dict:
+    """Линейка вдоль ямы (табло стоят у песка): шкала в метрах как разметка ямы и на ней лидер, 2 и 3 места,
+    рекорд РБ и последняя попытка того, кто прыгает. cfg: {"from": 3, "to": 10} — метры у левого и правого
+    края ряда табло (замерить у ямы); {"flip": true} — метры растут справа налево.
+    Не длина и не тройной (или вида нет) — пустая шкала."""
+    cfg = cfg or {}
+    lo, hi = _float(cfg.get("from")), _float(cfg.get("to"))
+    if lo is None or hi is None or hi - lo < 0.5:
+        lo, hi = 3.0, 10.0
+    out = {"mode": "ruler", "eventName": "", "from": lo, "to": hi, "flip": bool(cfg.get("flip")),
+           "bg": cfg.get("bg") or "", "marks": [], "current": None}
+    d = m.data
+    card = d.get("card") or {}
+    key = card.get("key") or []
+    ev = next((e for e in d.get("events", []) if key and [e["event_no"], e["round"], e["flight"]] == key), None)
+    if ev is None and d.get("events"):
+        ev = d["events"][-1]
+    if ev is None or (card.get("subtype") or ev.get("subtype")) != "jump_h":
+        return out
+    no, rnd = ev["event_no"], ev["round"]
+    marks = []
+    for a in m.field_ranking(no, rnd, False)[:3]:
+        v = mark_value(a.get("best"))
+        if v:
+            marks.append({"kind": str(a["place"]), "value": v, "mark": f"{v:.2f}",
+                          "name": _names(a.get("name") or "")["surname"]})
+    rec = (records or {}).get(str(no))
+    if rec and mark_value(rec.get("mark")):
+        v = mark_value(rec["mark"])
+        marks.append({"kind": "nr", "value": v, "mark": f"{v:.2f}", "name": rec.get("label") or "Рекорд РБ",
+                      "who": rec.get("who", "")})
+    cur = None
+    if card.get("bib") and [str(x) for x in key[:2]] == [str(no), str(rnd)]:
+        res = card.get("result") or card.get("last_mark") or ""
+        v = mark_value(res)
+        cur = {"kind": "cur", "value": v, "mark": f"{v:.2f}" if v else (res or ""),
+               "name": _names(card.get("name") or "")["surname"], "attempt": card.get("attempt") or 0}
+        same = next((x for x in marks if x["kind"] not in ("nr", "cur") and x["name"] == cur["name"]
+                     and x["value"] == v), None)
+        if same is not None:
+            same["cur"] = True                 # прыгнул на своё место в тройке — мигает его ярлык
+        elif v:
+            marks.append(cur)
+    out.update(eventName=event_title(ev.get("name", "")), marks=marks, current=cur)
+    return out

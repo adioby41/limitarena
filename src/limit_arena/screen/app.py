@@ -52,7 +52,8 @@ class ScreenApp:
                  control_port: int | None = None, ident=None, on_settings=None,
                  cache_dir=None, schedule_items=None, program=None,
                  profile: str = "", profiles: dict | None = None, pv_on_top: bool = True,
-                 licence=None) -> None:
+                 licence=None, ruler: dict | None = None) -> None:
+        self.ruler: dict = dict(ruler or {})       # линейка: records {вид: {mark, who, label}}, from, to, flip
         # ключ (licence.Guard): без действующего экран показывает только «нет ключа»; None — без проверки (тесты)
         self.licence = licence
         self._lic_ok = licence.check() if licence is not None else True
@@ -94,7 +95,9 @@ class ScreenApp:
 
         if layout == "auto":
             w, h = (geometry[2], geometry[3]) if geometry else (16, 9)
-            layout = "compact" if (h <= 240 and w / max(h, 1) < 3) else "standard"
+            ratio = w / max(h, 1)
+            # 4–5 табло сектора в ряд (1344×168, 1680×168) — линейка вдоль ямы
+            layout = "ruler" if ratio >= 5 else ("compact" if (h <= 240 and ratio < 3) else "standard")
         self.layout = layout
 
         self.out = make_view(self.sv, layout, background, transparent=(mode == "overlay"), media_dir=cache_dir)
@@ -114,8 +117,8 @@ class ScreenApp:
         if preview:
             self.pv = make_view(self.sv, layout, background, media_dir=cache_dir)
             self.pv.setTitle(f"LIMIT Экран v{_ver()} — предпросмотр")
-            base_w, base_h = (336, 168) if layout == "compact" else (1920, 1080)
-            k = 640 / base_w if layout == "compact" else 0.4
+            base_w, base_h = {"compact": (336, 168), "ruler": (1680, 168)}.get(layout, (1920, 1080))
+            k = {"compact": 640 / 336, "ruler": 0.6}.get(layout, 0.4)
             self.pv.resize(int(base_w * k), int(base_h * k))
             self.pv.setScreen(QGuiApplication.primaryScreen())
             # поверх остальных окон (клавиша T в окне — вкл/выкл, выбор запоминается)
@@ -179,7 +182,7 @@ class ScreenApp:
         s = self._target_screen()
         if self.mode == "window":
             if not self.out.isVisible():
-                base = (672, 336) if self.layout == "compact" else (960, 540)
+                base = {"compact": (672, 336), "ruler": (1344, 134)}.get(self.layout, (960, 540))
                 self.out.resize(*base)
                 self.out.show()
             return
@@ -231,6 +234,10 @@ class ScreenApp:
             pv, origin = self.program.current(now, busy, self._render)
             if pv is not None:
                 view = {**pv, "connected": self.model.connected}
+            elif self.layout == "ruler":
+                from .tables import ruler_view
+                rv = ruler_view(self.model, self.ruler.get("records"), self.ruler)
+                view = {**rv, "connected": self.model.connected}
             elif self.layout == "big" and view.get("mode") in ("start", "results"):
                 big = self._big_heat()                 # большой экран: забег целиком таблицей
                 if big is not None:
@@ -243,7 +250,9 @@ class ScreenApp:
                 view = {"mode": "text", "text": f"LIMIT Арена — {self.licence.error.lower()}",
                         "connected": self.model.connected}
         # Контроллеру — что показано сейчас (тот же кадр рисуется у него в предпросмотре)
-        self.client.status = {"locked": not self._lic_ok,"view": view, "connected": self.model.connected, "node": self.model.node,
+        self.client.status = {"locked": not self._lic_ok,
+                              "ruler": {k: self.ruler.get(k) for k in ("from", "to", "flip", "bg")}
+                              if self.layout == "ruler" else {},"view": view, "connected": self.model.connected, "node": self.model.node,
                               "kind": self.model.kind,
                               "override": "item" if origin == "pin" else (self.model.override or {}).get("widget", ""),
                               "origin": origin, "program": self.program.state(),
@@ -347,6 +356,11 @@ class ScreenApp:
                 st = {"next": st + 1, "prev": st - 1, "list": n, "first": -1}.get(step, st)
                 p["step"] = max(-1, min(st, n))
                 log.info("представление: шаг %d из %d", p["step"], n)
+        elif cmd == "ruler":                   # линейка: рекорды по видам, шкала ямы
+            for k in ("records", "from", "to", "flip", "bg"):
+                if k in msg:
+                    self.ruler[k] = msg[k]
+            self.on_settings(ruler=self.ruler)
         elif cmd == "queue":                   # очередь: пауза / пропустить пункт
             op = msg.get("op")
             if op == "pause":

@@ -1,0 +1,45 @@
+"""Линейка вдоль ямы: лидер, 2 и 3 места, рекорд РБ и последняя попытка на шкале."""
+import json
+import tempfile
+from pathlib import Path
+
+from limit_arena.collector.app import Collector, Config
+from limit_arena.collector.rawlog import read_records
+from limit_arena.screen.model import ScreenModel
+from limit_arena.screen.tables import ruler_view
+
+RAW = Path(__file__).parent / "fixtures" / "lynx" / "2026-12-06_sector1_shot_hj_lj_results.raw"
+
+
+def test_ruler_from_long_jump_stream():
+    col = Collector(Config(home=Path(tempfile.mkdtemp()), kind="field", raw=False, announce=False))
+    m = ScreenModel()
+    m.apply(json.loads(col.snapshot_msg()), now=0)
+    seen = []
+    for t, c in read_records(RAW, absolute=True):
+        it = col.feed("results", c)
+        if it:
+            m.apply({"type": "delta", "items": it}, now=t)
+            v = ruler_view(m)
+            assert v["mode"] == "ruler" and (v["from"], v["to"]) == (3.0, 10.0)
+            if v["marks"]:
+                seen.append(v)
+    assert seen, "длина в записи есть — на линейке появились метки"
+    last = seen[-1]
+    assert last["marks"][0]["kind"] == "1" and last["eventName"].startswith("Прыжок в длину")
+    ev = next(e for e in m.data["events"] if e.get("subtype") == "jump_h")["event_no"]
+    v = ruler_view(m, {str(ev): {"mark": "8.38", "label": "Рекорд РБ"}}, {"from": "2,5", "to": 10.5, "flip": True})
+    assert any(x["kind"] == "nr" and x["value"] == 8.38 for x in v["marks"])
+    assert v["flip"] is True and v["to"] == 10.5
+
+
+def test_ruler_empty_scale_outside_horizontal_jumps():
+    v = ruler_view(ScreenModel(), {}, {"from": 4, "to": 9})
+    assert v["marks"] == [] and (v["from"], v["to"]) == (4.0, 9.0)
+
+
+def test_records_csv_loaded(tmp_path):
+    from limit_arena.control.athletes import Athletes
+    (tmp_path / "records.csv").write_text("вид;рекорд;кто;подпись\r\n12;8.38;Корнелюк;Рекорд РБ\r\n", encoding="utf-8-sig")
+    a = Athletes(tmp_path)
+    assert a.records == {"12": {"mark": "8.38", "who": "Корнелюк", "label": "Рекорд РБ"}}

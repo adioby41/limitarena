@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--mode", choices=["full", "led", "overlay", "window"], default="full")
     p.add_argument("--monitor", default=None, help="номер монитора (1, 2…) или часть его имени")
     p.add_argument("--geometry", type=parse_geometry, default=None, help="X,Y,W,H для led/overlay")
-    p.add_argument("--layout", choices=["auto", "standard", "compact", "big"], default="auto",
+    p.add_argument("--layout", choices=["auto", "standard", "compact", "big", "ruler"], default="auto",
                    help="big — большой экран стадиона Full HD: забеги целиком таблицей")
     p.add_argument("--background", default="#000000")
     p.add_argument("--preview", dest="preview", action="store_true", default=None)
@@ -101,7 +101,7 @@ def main(argv: list[str] | None = None) -> None:
               on_settings=save, cache_dir=home / "cache", schedule_items=settings.get("schedule"),
               program=settings.get("program"), profile=settings.get("profile", ""),
               profiles=settings.get("profiles") or {}, pv_on_top=settings.get("preview_on_top", True),
-              licence=Guard(home))
+              licence=Guard(home), ruler=settings.get("ruler"))
     sys.exit(app.exec())
 
 

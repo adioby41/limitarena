@@ -863,6 +863,42 @@ Rectangle {
                                                                 elide: Text.ElideRight }
                                         }
                                     }
+                                    // линейка вдоль ямы: метры у краёв ряда табло, направление, фон с разметкой
+                                    ColumnLayout {
+                                        visible: card.s.layout === "ruler"
+                                        Layout.fillWidth: true; spacing: 6
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "Линейка, м: слева"; color: root.muted; font.pixelSize: 13 }
+                                            Field { id: rLo; Layout.preferredWidth: 60; placeholderText: "3"
+                                                    text: card.s.ruler && card.s.ruler.from != null ? card.s.ruler.from : "" }
+                                            Text { text: "справа"; color: root.muted; font.pixelSize: 13 }
+                                            Field { id: rHi; Layout.preferredWidth: 60; placeholderText: "10"
+                                                    text: card.s.ruler && card.s.ruler.to != null ? card.s.ruler.to : "" }
+                                            CheckBox { id: rFlip; checked: !!(card.s.ruler && card.s.ruler.flip) }
+                                            Text { text: "справа налево"; color: root.muted; font.pixelSize: 13 }
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text { text: "Фон:"; color: root.muted; font.pixelSize: 13 }
+                                            ComboBox {
+                                                id: rBg
+                                                Layout.fillWidth: true
+                                                readonly property var opts: [""].concat(root.images)
+                                                model: opts.map(function(n) { return n || "без картинки (своя разметка)" })
+                                                currentIndex: Math.max(0, opts.indexOf((card.s.ruler && card.s.ruler.bg) || ""))
+                                                background: Rectangle { radius: 10; color: "#16181A"; border.color: root.line }
+                                                contentItem: Text { leftPadding: 12; text: rBg.displayText; color: root.ecru
+                                                                    font.pixelSize: 13; verticalAlignment: Text.AlignVCenter
+                                                                    elide: Text.ElideRight }
+                                            }
+                                            Pill { label: "Сохранить"; active: true
+                                                   onClicked: control.setRuler(card.s.addr, rLo.text, rHi.text, rFlip.checked, rBg.opts[rBg.currentIndex]) }
+                                        }
+                                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 11
+                                               text: "Сколько метров от бруска у левого и правого края ряда табло (замерить у ямы). "
+                                                     + "Картинка фона с уже нарисованной разметкой — свои цифры не рисуются." }
+                                    }
                                     Text { text: card.s.addr + (card.s.version ? "  ·  v" + card.s.version : ""); font.pixelSize: 12
                                            color: card.s.version && typeof appVersion !== "undefined" && card.s.version !== appVersion ? root.red : root.muted }
                                 }

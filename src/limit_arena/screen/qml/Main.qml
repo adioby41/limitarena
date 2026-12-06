@@ -38,7 +38,7 @@ Item {
     // беговые дорожки — вираж стадиона на весь экран: дуги уходят за края и проходят под шапкой
     Canvas {
         id: lanes
-        visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider", "intro"].indexOf(root.view.mode) < 0
+        visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider", "intro", "ruler"].indexOf(root.view.mode) < 0
         anchors.fill: parent
         renderStrategy: Canvas.Cooperative
         onWidthChanged: requestPaint()
@@ -67,14 +67,14 @@ Item {
         // ---- штрихи фона (чтобы чёрное поле не было пустым) ----
         // полоса шапки и лаймовая метка слева
         Rectangle {
-            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider", "intro"].indexOf(root.view.mode) < 0
+            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider", "intro", "ruler"].indexOf(root.view.mode) < 0
             x: 0; y: 0; width: 336 * th.u; height: 32 * th.u
             gradient: Gradient { orientation: Gradient.Horizontal
                 GradientStop { position: 0; color: "#E61A1A1A" }
                 GradientStop { position: 1; color: "#B30A0A0A" } }
         }
         Rectangle {
-            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider", "intro"].indexOf(root.view.mode) < 0
+            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider", "intro", "ruler"].indexOf(root.view.mode) < 0
             x: 0; y: 6 * th.u; width: 4 * th.u; height: 20 * th.u
             color: th.accent
         }
@@ -89,7 +89,7 @@ Item {
                 if (m === "top3") return top3;
                 if (m === "text") return textCard;
                 if (m === "blank") return blank;
-                if (m === "table" || m === "slider" || m === "media" || m === "intro") return blank;   // эти — на весь экран, ниже
+                if (m === "table" || m === "slider" || m === "media" || m === "intro" || m === "ruler") return blank;   // эти — на весь экран, ниже
                 return idle;
             }
         }
@@ -101,6 +101,13 @@ Item {
         active: root.view && ["table", "slider", "media", "intro"].indexOf(root.view.mode) >= 0
         sourceComponent: !root.view ? null : (root.view.mode === "slider" ? slider : (root.view.mode === "media" ? media
                          : (root.view.mode === "intro" ? intro : table)))
+    }
+
+    // линейка вдоль ямы — на всю ширину ряда табло (без полосы 2:1)
+    Loader {
+        anchors.fill: parent
+        active: !!root.view && root.view.mode === "ruler"
+        sourceComponent: Ruler { view: root.view; theme: th }
     }
 
     // «нет связи» (ТЗ п. 7.5): последний кадр держится, таймеры скрыты
