@@ -70,6 +70,15 @@ class ControlCore:
             shutil.copy2(src, dst)
         return dst.name
 
+    MEDIA_EXT = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv", ".wmv")
+
+    def media_files(self) -> list[str]:
+        """Файлы в media/ — библиотека картинок и видео для экранов."""
+        if not self.media_dir.is_dir():
+            return []
+        return sorted(p.name for p in self.media_dir.iterdir()
+                      if p.is_file() and p.suffix.lower() in self.MEDIA_EXT)
+
     def send_media(self, addr: str, name: str, fetch_only: bool = False) -> None:
         f = self.media_dir / name
         if not f.is_file():

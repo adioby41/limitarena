@@ -1,10 +1,12 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import "../../screen/qml" as Scr
 
 // Контроллер LIMIT Арена: все экраны в сети, живой предпросмотр каждого (тот же QML, что на табло)
-// и команды поверх live: Победитель, Топ-3, Логотип, Пусто, Текст; «Live» — вернуть результаты.
+// и команды поверх live: Победитель, Топ-3, Логотип, Пусто, Текст, Медиа; «Live» — вернуть результаты.
+// Группы экранов, свои названия, картинки/видео и расписание вывода.
 // Цвета — брендбук LIMIT: графит, экрю, лайм.
 Rectangle {
     id: root
@@ -17,8 +19,14 @@ Rectangle {
     readonly property color red: "#FF6A55"
     readonly property var screens: (control && control.screens) || []
     readonly property var collectors: (control && control.collectors) || []
+    readonly property var groups: (control && control.groups) || []
+    readonly property var mediaFiles: (control && control.media) || []
     readonly property var widgets: [["live", "Live"], ["winner", "Победитель"], ["top3", "Топ-3"],
                                     ["logo", "Логотип"], ["blank", "Пусто"]]
+    readonly property var schedWidgets: [["live", "Live"], ["logo", "Логотип"], ["blank", "Пусто"], ["text", "Текст"],
+                                         ["media", "Картинка / видео"], ["winner", "Победитель"], ["top3", "Топ-3"]]
+    property string group: ""            // выбранная группа; "" — все экраны
+    readonly property int shown: screens.filter(function(s) { return root.group === "" || s.group === root.group }).length
 
     FontLoader { id: osw; source: assetsUrl + "/fonts/Oswald-Bold.ttf" }
     readonly property string head: osw.status === FontLoader.Ready ? osw.font.family : "sans-serif"
@@ -38,11 +46,163 @@ Rectangle {
         MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: pill.clicked() }
     }
+    component DarkCombo: ComboBox {
+        id: dc
+        background: Rectangle { radius: 10; color: "#16181A"; border.color: root.line }
+        contentItem: Text { leftPadding: 12; text: dc.displayText; color: root.ecru
+                            font.pixelSize: 13; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+    }
+    component Field: TextField {
+        color: root.ecru; placeholderTextColor: root.muted
+        selectByMouse: true
+        background: Rectangle { radius: 10; color: "#16181A"; border.color: parent.activeFocus ? root.lime : root.line }
+    }
+
+    // ---------- выбор картинки / видео ----------
+    // target: адрес экрана или "group:<имя>" ("group:" — все экраны)
+    FileDialog {
+        id: fileDlg
+        title: "Картинка или видео для экранов"
+        nameFilters: ["Картинки и видео (*.png *.jpg *.jpeg *.bmp *.gif *.webp *.mp4 *.mov *.m4v *.webm *.avi *.mkv *.wmv)"]
+        onAccepted: {
+            var n = control.addMedia(selectedFile.toString());
+            if (n && mediaPop.target !== "") mediaPop.send(n);
+        }
+    }
+    Popup {
+        id: mediaPop
+        objectName: "mediaPop"
+        property string target: ""
+        property string title: ""
+        function openFor(t, title) { target = t; mediaPop.title = title; open() }
+        function send(name) {
+            if (target.indexOf("group:") === 0) control.mediaGroup(target.substring(6), name);
+            else control.sendMedia(target, name);
+            close();
+        }
+        anchors.centerIn: Overlay.overlay
+        width: 520; height: Math.min(560, 150 + root.mediaFiles.length * 44)
+        modal: true; padding: 20
+        background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
+        ColumnLayout {
+            anchors.fill: parent; spacing: 10
+            Text { text: "КАРТИНКА / ВИДЕО · " + mediaPop.title; color: root.ecru; font.family: root.head; font.pixelSize: 18 }
+            Text { visible: root.mediaFiles.length === 0; color: root.muted; font.pixelSize: 13; wrapMode: Text.WordWrap
+                   Layout.fillWidth: true
+                   text: "Файлов пока нет. Нажмите «Добавить файл…» — он скопируется в папку media Контроллера, экран скачает его сам." }
+            ListView {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                clip: true; spacing: 6
+                model: root.mediaFiles
+                delegate: Rectangle {
+                    width: ListView.view.width; height: 38; radius: 10
+                    color: mm.containsMouse ? "#2A2E32" : "#24282C"
+                    Text { anchors.verticalCenter: parent.verticalCenter; x: 14; width: parent.width - 28
+                           text: modelData; color: root.ecru; font.pixelSize: 14; elide: Text.ElideMiddle }
+                    MouseArea { id: mm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: mediaPop.send(modelData) }
+                }
+            }
+            RowLayout {
+                Pill { label: "Добавить файл…"; onClicked: fileDlg.open() }
+                Item { Layout.fillWidth: true }
+                Pill { label: "Закрыть"; onClicked: mediaPop.close() }
+            }
+        }
+    }
+
+    // ---------- расписание вывода ----------
+    ListModel { id: schedModel }
+    Popup {
+        id: schedPop
+        objectName: "schedPop"
+        property string target: ""
+        property string title: ""
+        function openFor(t, title, items) {
+            target = t; schedPop.title = title; schedModel.clear();
+            for (var i = 0; i < (items || []).length; i++)
+                schedModel.append({ at: items[i].at, widget: items[i].widget, text: items[i].text || "", name: items[i].name || "" });
+            if (schedModel.count === 0) schedModel.append({ at: "", widget: "logo", text: "", name: "" });
+            open();
+        }
+        function save() {
+            var items = [];
+            for (var i = 0; i < schedModel.count; i++) {
+                var r = schedModel.get(i);
+                if (r.at) items.push({ at: r.at, widget: r.widget, text: r.text, name: r.name });
+            }
+            var js = JSON.stringify(items);
+            if (target.indexOf("group:") === 0) control.scheduleGroup(target.substring(6), js);
+            else control.setSchedule(target, js);
+            close();
+        }
+        anchors.centerIn: Overlay.overlay
+        width: 760; height: Math.min(640, 200 + schedModel.count * 50)
+        modal: true; padding: 20
+        background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
+        ColumnLayout {
+            anchors.fill: parent; spacing: 10
+            Text { text: "РАСПИСАНИЕ · " + schedPop.title; color: root.ecru; font.family: root.head; font.pixelSize: 18 }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 12
+                   text: "В указанное время экран сам переключится. Идёт забег или попытка — переключится сразу после. "
+                         + "Расписание хранится на самом экране и работает без Контроллера. Пустое время — строка не сохраняется." }
+            ListView {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                clip: true; spacing: 8
+                model: schedModel
+                delegate: RowLayout {
+                    id: sr
+                    // свои копии полей строки: у ComboBox своё свойство model, оно перекрыло бы модель расписания
+                    readonly property int ri: index
+                    readonly property string ra: model.at
+                    readonly property string rw: model.widget
+                    readonly property string rt: model.text
+                    readonly property string rn: model.name
+                    width: ListView.view.width; spacing: 8
+                    Field {
+                        Layout.preferredWidth: 90
+                        placeholderText: "ЧЧ:ММ"; text: sr.ra
+                        maximumLength: 5
+                        onTextEdited: schedModel.setProperty(sr.ri, "at", text)
+                    }
+                    DarkCombo {
+                        id: wbox
+                        Layout.preferredWidth: 190
+                        model: root.schedWidgets.map(function(w) { return w[1] })
+                        currentIndex: Math.max(0, root.schedWidgets.findIndex(function(w) { return w[0] === sr.rw }))
+                        onActivated: function(i) { schedModel.setProperty(sr.ri, "widget", root.schedWidgets[i][0]) }
+                    }
+                    Field {
+                        visible: sr.rw === "text"
+                        Layout.fillWidth: true
+                        placeholderText: "Текст на экран"; text: sr.rt
+                        onTextEdited: schedModel.setProperty(sr.ri, "text", text)
+                    }
+                    DarkCombo {
+                        visible: sr.rw === "media"
+                        Layout.fillWidth: true
+                        model: root.mediaFiles
+                        displayText: sr.rn || (root.mediaFiles.length ? "выберите файл" : "нет файлов — добавьте в «Медиа»")
+                        onActivated: function(i) { schedModel.setProperty(sr.ri, "name", root.mediaFiles[i]) }
+                    }
+                    Item { visible: sr.rw !== "text" && sr.rw !== "media"; Layout.fillWidth: true }
+                    Pill { label: "✕"; danger: true; onClicked: schedModel.remove(sr.ri) }
+                }
+            }
+            RowLayout {
+                Pill { label: "+ Строка"; onClicked: schedModel.append({ at: "", widget: "logo", text: "", name: "" }) }
+                Pill { label: "Очистить"; danger: true; onClicked: schedModel.clear() }
+                Item { Layout.fillWidth: true }
+                Pill { label: "Отмена"; onClicked: schedPop.close() }
+                Pill { label: "Сохранить"; active: true; onClicked: schedPop.save() }
+            }
+        }
+    }
 
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 24
-        spacing: 18
+        spacing: 16
 
         // ---------- шапка ----------
         RowLayout {
@@ -55,39 +215,52 @@ Rectangle {
             Text { color: root.muted; font.pixelSize: 14
                    text: "Экранов: " + root.screens.filter(function(s) { return s.online }).length + " из " + root.screens.length
                          + "   ·   Сборщиков: " + root.collectors.length }
-            TextField {
+            Field {
                 id: addField
                 placeholderText: "IP экрана (если не нашёлся сам)"
                 Layout.preferredWidth: 240
-                color: root.ecru; placeholderTextColor: root.muted
-                background: Rectangle { radius: 10; color: root.panel; border.color: root.line }
                 onAccepted: addBtn.clicked()
             }
             Pill { id: addBtn; label: "Добавить"; onClicked: { if (control.addScreen(addField.text)) addField.text = "" } }
         }
 
-        // ---------- все экраны сразу ----------
+        // ---------- группы ----------
+        Flow {
+            Layout.fillWidth: true
+            spacing: 8
+            Text { text: "ГРУППА"; color: root.muted; font.family: root.head; font.pixelSize: 16; height: 34
+                   verticalAlignment: Text.AlignVCenter; rightPadding: 6 }
+            Pill { label: "Все экраны"; active: root.group === ""; onClicked: root.group = "" }
+            Repeater {
+                model: root.groups
+                Pill { label: modelData; active: root.group === modelData; onClicked: root.group = modelData }
+            }
+        }
+
+        // ---------- команды на группу ----------
         Rectangle {
             Layout.fillWidth: true
             height: 58; radius: 14; color: root.panel
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: 18; anchors.rightMargin: 18
                 spacing: 10
-                Text { text: "ВСЕ ЭКРАНЫ"; color: root.muted; font.family: root.head; font.pixelSize: 16 }
+                Text { text: (root.group === "" ? "ВСЕ ЭКРАНЫ" : root.group.toUpperCase()) + " · " + root.shown
+                       color: root.muted; font.family: root.head; font.pixelSize: 16
+                       Layout.maximumWidth: 220; elide: Text.ElideRight }
                 Repeater {
                     model: root.widgets
-                    Pill { label: modelData[1]; onClicked: control.showAll(modelData[0], "") }
+                    Pill { label: modelData[1]; onClicked: control.showGroup(root.group, modelData[0], "") }
                 }
-                Item { width: 14 }
-                TextField {
+                Pill { label: "Медиа…"; onClicked: mediaPop.openFor("group:" + root.group, root.group || "все экраны") }
+                Pill { label: "Расписание"; onClicked: schedPop.openFor("group:" + root.group, root.group || "все экраны", []) }
+                Item { width: 6 }
+                Field {
                     id: allText
-                    placeholderText: "Текст на все экраны"
+                    placeholderText: "Текст на экраны группы"
                     Layout.fillWidth: true
-                    color: root.ecru; placeholderTextColor: root.muted
-                    background: Rectangle { radius: 10; color: "#16181A"; border.color: root.line }
                     onAccepted: allTextBtn.clicked()
                 }
-                Pill { id: allTextBtn; label: "Показать текст"; onClicked: if (allText.text) control.showAll("text", allText.text) }
+                Pill { id: allTextBtn; label: "Текст"; onClicked: if (allText.text) control.showGroup(root.group, "text", allText.text) }
             }
         }
 
@@ -135,6 +308,7 @@ Rectangle {
                     Rectangle {
                         id: card
                         readonly property var s: root.screens[index] || ({})
+                        visible: root.group === "" || s.group === root.group
                         width: 452; height: col.implicitHeight + 32
                         radius: 16; color: root.panel
                         border.color: s.online ? root.line : "#4A2A26"
@@ -159,23 +333,48 @@ Rectangle {
                                            font.family: root.head; font.pixelSize: 24 }
                                 }
                             }
+                            // название: щелчок — переименовать
                             RowLayout {
                                 Layout.fillWidth: true
                                 Rectangle { width: 10; height: 10; radius: 5
                                             color: card.s.online ? (card.s.connected ? root.lime : "#FFB21A") : root.red }
-                                Text { text: card.s.name; color: root.ecru; font.family: root.head; font.pixelSize: 20
-                                       Layout.fillWidth: true; elide: Text.ElideRight }
+                                Text {
+                                    id: nameLbl
+                                    visible: !nameEdit.visible
+                                    text: card.s.name + "  ✎"; color: root.ecru; font.family: root.head; font.pixelSize: 20
+                                    Layout.fillWidth: true; elide: Text.ElideRight
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor
+                                                onClicked: { nameEdit.text = card.s.name; nameEdit.visible = true; nameEdit.forceActiveFocus(); nameEdit.selectAll() } }
+                                }
+                                Field {
+                                    id: nameEdit
+                                    visible: false
+                                    Layout.fillWidth: true
+                                    placeholderText: "Название экрана"
+                                    onAccepted: { if (text.trim()) control.rename(card.s.addr, text.trim()); visible = false }
+                                    onActiveFocusChanged: if (!activeFocus) visible = false
+                                    Keys.onEscapePressed: visible = false
+                                }
                                 Text { text: card.s.addr; color: root.muted; font.pixelSize: 12 }
                             }
                             RowLayout {
                                 Layout.fillWidth: true
+                                Text { text: "Группа:"; color: root.muted; font.pixelSize: 13 }
+                                Field {
+                                    id: grp
+                                    Layout.preferredWidth: 150
+                                    placeholderText: "без группы"
+                                    text: card.s.group || ""
+                                    onAccepted: { control.setGroup(card.s.addr, text); focus = false }
+                                    onEditingFinished: if (text !== (card.s.group || "")) control.setGroup(card.s.addr, text)
+                                }
                                 Text { text: "Сборщик:"; color: root.muted; font.pixelSize: 13 }
                                 ComboBox {
                                     id: colBox
                                     Layout.fillWidth: true
                                     model: root.collectors.map(function(c) { return c.name + "  (" + c.url.replace("ws://", "") + ")" })
-                                    displayText: card.s.connected ? ((card.s.node || "?") + "  (" + card.s.collector.replace("ws://", "") + ")")
-                                                                  : ("нет связи: " + card.s.collector.replace("ws://", ""))
+                                    displayText: card.s.connected ? (card.s.node || "?")
+                                                                  : ("нет связи: " + (card.s.collector || "").replace("ws://", ""))
                                     onActivated: function(i) { control.setCollector(card.s.addr, root.collectors[i].url) }
                                     background: Rectangle { radius: 10; color: "#16181A"; border.color: root.line }
                                     contentItem: Text { leftPadding: 12; text: colBox.displayText; color: root.ecru
@@ -194,15 +393,17 @@ Rectangle {
                                         onClicked: control.show(card.s.addr, modelData[0], "")
                                     }
                                 }
+                                Pill { label: "Медиа…"; active: card.s.override === "media"
+                                       onClicked: mediaPop.openFor(card.s.addr, card.s.name) }
+                                Pill { label: "Расписание" + ((card.s.schedule || []).length ? " · " + card.s.schedule.length : "")
+                                       onClicked: schedPop.openFor(card.s.addr, card.s.name, card.s.schedule) }
                             }
                             RowLayout {
                                 Layout.fillWidth: true
-                                TextField {
+                                Field {
                                     id: txt
                                     Layout.fillWidth: true
                                     placeholderText: "Текст на этот экран"
-                                    color: root.ecru; placeholderTextColor: root.muted
-                                    background: Rectangle { radius: 10; color: "#16181A"; border.color: root.line }
                                     onAccepted: txtBtn.clicked()
                                 }
                                 Pill { id: txtBtn; label: "Текст"; active: card.s.override === "text"

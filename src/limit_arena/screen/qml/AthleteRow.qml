@@ -25,7 +25,10 @@ Item {
         Rectangle {
             visible: r.place !== ""
             width: r.box * r.u; height: width
-            color: r.lane ? "transparent" : r.theme.accent
+            // 1–3 — круги цветов пьедестала (как на Топ-3), дальше лаймовые квадраты
+            readonly property bool podium: !r.lane && ["1", "2", "3"].indexOf(r.place) >= 0
+            color: r.lane ? "transparent" : (podium ? ({ "1": "#F2C230", "2": "#D3D8DF", "3": "#D98A45" })[r.place] : r.theme.accent)
+            radius: podium ? width / 2 : 0
             border.width: r.lane ? 3 * r.u : 0
             border.color: r.theme.text
             Text {

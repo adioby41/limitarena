@@ -25,18 +25,21 @@ class ControlBridge(QObject):
         self.core = core
         self._screens: list = []
         self._collectors: list = []
+        self._media: list = []
         self._seen = (-1, None)
         self.timer = QTimer(interval=250, timeout=self._poll)
         self.timer.start()
 
     def _poll(self) -> None:
         cols = self.core.collectors()
-        key = (self.core.version, tuple(c["url"] for c in cols), len(self.core.screens))
+        media = self.core.media_files()
+        key = (self.core.version, tuple(c["url"] for c in cols), len(self.core.screens), tuple(media))
         if key == self._seen:
             return
         self._seen = key
         self._screens = [self._export(s) for s in self.core.snapshot()]
         self._collectors = cols
+        self._media = media
         self.changed.emit()
 
     @staticmethod
@@ -57,6 +60,10 @@ class ControlBridge(QObject):
     def get_groups(self):
         return self.core.groups()
 
+    def get_media(self):
+        return self._media
+
+    media = Property("QVariant", get_media, notify=changed)
     screens = Property("QVariant", get_screens, notify=changed)
     collectors = Property("QVariant", get_collectors, notify=changed)
     groups = Property("QVariant", get_groups, notify=changed)

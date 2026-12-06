@@ -88,3 +88,37 @@ def test_same_screen_on_two_interfaces_is_one():
         lst._on(discovery.decode(json.dumps(msg).encode(), (ip, 1)))
     alive = lst.alive("screen")
     assert len(alive) == 1 and alive[0]["ip"] == "192.168.0.194" and alive[0]["ips"] == ["192.168.0.194", "192.168.5.100"]
+
+
+def test_controller_sends_media_and_schedule(tmp_path):
+    disc = free_udp_port()
+    cache = tmp_path / "cache"
+    scr = CollectorClient("ws://127.0.0.1:9", control_port=0, discovery_port=disc, cache_dir=cache,
+                          info=lambda: {"id": "s2", "name": "Экран", "mode": "full"})
+    scr.status = {"view": {"mode": "idle"}, "connected": False}
+    scr.start()
+    assert wait(lambda: scr.control_port not in (0, None))
+    src = tmp_path / "Промо.png"
+    src.write_bytes(b"\x89PNG" + b"0" * 2000)
+    core = ControlCore(discovery_port=disc, media_dir=tmp_path / "media", media_port=0)
+    core.start_media_server()
+    core.start_thread()
+    name = core.add_media(str(src))
+    assert name == "Промо.png" and core.media_files() == ["Промо.png"]
+    addr = core.add_manual(f"127.0.0.1:{scr.control_port}")
+    assert wait(lambda: core.screens.get(addr, {}).get("online"))
+    core.send_media(addr, name)
+    got = []
+
+    def drain():
+        while not scr.inbox.empty():
+            m = scr.inbox.get_nowait()
+            if m.get("type") == "_control":
+                got.append(m)
+        return got
+    assert wait(lambda: any(m.get("widget") == "media" and m.get("text") == name for m in drain()), 8)
+    assert (cache / name).read_bytes() == src.read_bytes()
+    core.set_group(addr, "Сектора")
+    core.set_schedule(addr, [{"at": "12:00", "widget": "text", "text": "Перерыв", "name": ""}])
+    assert wait(lambda: any(m.get("cmd") == "schedule" for m in drain())
+                and any(m.get("cmd") == "group" and m.get("group") == "Сектора" for m in got))
