@@ -41,3 +41,31 @@ def test_athletes_csv_and_start_intro(tmp_path):
     assert show["what"] == "intro" and show["step"] == -1
     assert show["extra"]["155"] == {"pb": "7.21", "sb": "7.30", "photo": "photos/155.jpg"}
     assert show["extra"]["153"]["pb"] == "7.40"
+
+
+def test_athletes_by_event_and_portal_zip(tmp_path):
+    import zipfile
+    from limit_arena.control.athletes import Athletes
+    d = tmp_path / "athletes"
+    d.mkdir()
+    zf = tmp_path / "athletes.zip"
+    with zipfile.ZipFile(zf, "w") as z:
+        z.writestr("athletes.csv", "номер;фамилия;имя;вид;PB;SB;команда;фото\r\n"
+                                   "155;Жук;Анна;3;7.21;7.30;Минская;155.jpg\r\n"
+                                   "155;Жук;Анна;12;6.40;;Минская;155.jpg\r\n".encode("utf-8-sig"))
+        z.writestr("photos/155.jpg", b"jpg")
+        z.writestr("../evil.txt", b"x")
+    a = Athletes(d)
+    msg = a.import_file(zf)
+    assert "Спортсменов: 1" in msg and "видов: 2" in msg and "фото: 1" in msg
+    assert not (tmp_path / "evil.txt").exists()
+    assert a.find("155", event=3)["pb"] == "7.21"
+    assert a.find("155", event=12)["pb"] == "6.40"
+    other = a.find("155", event=99)
+    assert other["surname"] == "Жук" and other["pb"] == ""
+    assert a.photo(a.find("155", event=3), "155").name == "155.jpg"
+    # zip, положенный в папку руками, распаковывается при запуске
+    d2 = tmp_path / "a2"
+    d2.mkdir()
+    (d2 / "athletes.zip").write_bytes(zf.read_bytes())
+    assert Athletes(d2).find("155", event=3)["sb"] == "7.30"

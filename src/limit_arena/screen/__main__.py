@@ -88,6 +88,7 @@ def main(argv: list[str] | None = None) -> None:
     # в демо на одном ПК бывает два экрана — каждому свой свободный порт
     control_port = None if a.control_port < 0 else (0 if a.demo else a.control_port)
 
+    from ..licence import Guard
     app = QGuiApplication(sys.argv[:1])
     from PySide6.QtGui import QIcon
     _ico = Path(__file__).resolve().parent.parent / "screen" / "assets" / "icons" / "screen.png"
@@ -99,7 +100,8 @@ def main(argv: list[str] | None = None) -> None:
               control_port=control_port, ident={"id": settings["id"], "name": name, "group": settings.get("group", "")},
               on_settings=save, cache_dir=home / "cache", schedule_items=settings.get("schedule"),
               program=settings.get("program"), profile=settings.get("profile", ""),
-              profiles=settings.get("profiles") or {}, pv_on_top=settings.get("preview_on_top", True))
+              profiles=settings.get("profiles") or {}, pv_on_top=settings.get("preview_on_top", True),
+              licence=Guard(home))
     sys.exit(app.exec())
 
 

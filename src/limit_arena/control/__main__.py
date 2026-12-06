@@ -45,22 +45,30 @@ def main(argv: list[str] | None = None) -> None:
     from .athletes import Athletes
     adir = home / "athletes"
     (adir / "photos").mkdir(parents=True, exist_ok=True)
-    if not (adir / "athletes.csv").exists():                # образец: номер;фамилия;имя;PB;SB;фото
-        (adir / "athletes.csv").write_text("номер;фамилия;имя;PB;SB;фото\n", encoding="utf-8-sig")
+    if not (adir / "athletes.csv").exists() and not (adir / "athletes.zip").exists():   # образец
+        (adir / "athletes.csv").write_text("номер;фамилия;имя;вид;PB;SB;команда;фото\n", encoding="utf-8-sig")
     core.athletes = Athletes(adir)
-    core.start_media_server()
-    for s in a.screen:
-        core.add_manual(s)
-    core.start_thread()
-    from .web import WebRemote
-    remote = WebRemote(core)
-    remote.start()
     bridge = ControlBridge(core)
-    bridge.remote_url, bridge.remote_code, bridge.web = remote.url, remote.code, remote
-    from PySide6.QtCore import QUrl
-    qr = home / "logs" / "pult_qr.png"
-    if remote.url and remote.qr_png(qr):
-        bridge.qr_url = QUrl.fromLocalFile(str(qr)).toString()
+
+    def start_network():
+        """Сеть, медиа и пульт — только с действующим ключом (без него окно просит ключ)."""
+        core.start_media_server()
+        for s in a.screen:
+            core.add_manual(s)
+        core.start_thread()
+        from .web import WebRemote
+        remote = WebRemote(core)
+        remote.start()
+        bridge.remote_url, bridge.remote_code, bridge.web = remote.url, remote.code, remote
+        from PySide6.QtCore import QUrl
+        qr = home / "logs" / "pult_qr.png"
+        if remote.url and remote.qr_png(qr):
+            bridge.qr_url = QUrl.fromLocalFile(str(qr)).toString()
+        bridge.changed.emit()
+
+    from ..licence import Guard
+    bridge.set_guard(Guard(home), start_network)
+    logging.getLogger("control").info("%s", bridge.guard.status())
     win = make_window(bridge)
     bridge.window = win
     win.show()

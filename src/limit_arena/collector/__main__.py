@@ -87,6 +87,11 @@ def main(argv: list[str] | None = None) -> None:
                  results_port=a.results_port, timer_port=a.timer_port, finish_port=a.finish_port, finish_timer_port=a.finish_timer_port,
                  listen=a.listen,
                  ws_port=a.ws_port, keep_days=keep)
+    from ..licence import Guard
+    guard = Guard(home)
+    if not guard.check() and not wait_licence(guard, cfg):
+        sys.exit(3)
+    logging.getLogger("collector").info("%s", guard.status())
     replay, speed = None, 1.0
     if a.replay:
         replay, speed = parse_replay(a.replay)
@@ -120,6 +125,82 @@ def main(argv: list[str] | None = None) -> None:
             import time
             time.sleep(2.5)
             print("Старый Сборщик закрыт, запускаю этот…\n")
+
+
+def wait_licence(guard, cfg) -> bool:
+    """Нет действующего ключа: Сборщик ничего не принимает от Lynx. Ждёт ключ от Контроллера по сети
+    (он раздаёт свой) или вставку ключа здесь, в окне."""
+    import threading
+    port, node = cfg.ws_port, cfg.node
+    try:
+        nid = (cfg.home / "node_id").read_text(encoding="utf-8").strip()
+    except OSError:
+        nid = "new"
+    print("\n" + "=" * 60)
+    print(f"LIMIT Арена: {guard.error}.")
+    print("Включите Контроллер с действующим ключом — он передаст ключ сам,")
+    print("или вставьте ключ сюда (правая кнопка мыши) и нажмите Enter.")
+    print("=" * 60)
+    done = threading.Event()
+
+    def console():
+        while not done.is_set():
+            try:
+                line = input("Ключ: ")
+            except (EOFError, KeyboardInterrupt):
+                return
+            if guard.apply(line):
+                done.set()
+            else:
+                print(f"Не подошёл: {guard.error}")
+
+    threading.Thread(target=console, daemon=True).start()
+
+    async def handler(ws):
+        async def remind():                     # раз в 3 с: экран мог получить ключ уже после подключения
+            while not done.is_set():
+                await ws.send(json.dumps({"type": "locked", "node": node, "reason": guard.error}, ensure_ascii=False))
+                await asyncio.sleep(3)
+        r = asyncio.ensure_future(remind())
+        try:
+            async for raw in ws:
+                try:
+                    msg = json.loads(raw)
+                except ValueError:
+                    continue
+                if msg.get("type") == "licence" and guard.apply(str(msg.get("code", ""))):
+                    print("Ключ получен от Контроллера.")
+                    done.set()
+                elif msg.get("type") == "quit":
+                    done.set()
+                    guard.lic = None
+        except Exception:
+            pass
+        finally:
+            r.cancel()
+
+    async def go():
+        import websockets
+        from ..net.discovery import announce_forever
+        async with websockets.serve(handler, "0.0.0.0", port):
+            ann = asyncio.ensure_future(announce_forever(lambda: {
+                "role": "collector", "id": f"{nid}:{port}", "name": node, "kind": cfg.kind, "port": port,
+                "screens": 0, "profile": "", "version": "", "locked": True}))
+            while not done.is_set():
+                await asyncio.sleep(0.3)
+            ann.cancel()
+
+    try:
+        asyncio.run(go())
+    except KeyboardInterrupt:
+        return False
+    except OSError as e:
+        if is_port_busy(e):
+            print(port_busy_text(e))
+            sys.exit(2)
+        print(str(e))
+        return False
+    return guard.check()
 
 
 def probe_collector(port: int) -> str | None:

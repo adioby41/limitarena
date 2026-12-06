@@ -51,7 +51,12 @@ class ScreenApp:
                  background: str, preview: bool | None, demo: str | None,
                  control_port: int | None = None, ident=None, on_settings=None,
                  cache_dir=None, schedule_items=None, program=None,
-                 profile: str = "", profiles: dict | None = None, pv_on_top: bool = True) -> None:
+                 profile: str = "", profiles: dict | None = None, pv_on_top: bool = True,
+                 licence=None) -> None:
+        # ключ (licence.Guard): без действующего экран показывает только «нет ключа»; None — без проверки (тесты)
+        self.licence = licence
+        self._lic_ok = licence.check() if licence is not None else True
+        self._lic_at = time.time()
         # мероприятие: у каждого свои программа и расписание экрана (хранятся в настройках экрана)
         self.profile = profile or ""
         self.profiles: dict = dict(profiles or {})
@@ -230,8 +235,15 @@ class ScreenApp:
                 big = self._big_heat()                 # большой экран: забег целиком таблицей
                 if big is not None:
                     view = {**big, "connected": self.model.connected}
+        if self.licence is not None:
+            if now - self._lic_at > 60:                 # ключ на сегодня: раз в минуту (полночь, конец срока)
+                self._lic_at, self._lic_ok = now, self.licence.check()
+            self.client.licence_code = self.licence.code if self._lic_ok else ""
+            if not self._lic_ok:
+                view = {"mode": "text", "text": f"LIMIT Арена — {self.licence.error.lower()}",
+                        "connected": self.model.connected}
         # Контроллеру — что показано сейчас (тот же кадр рисуется у него в предпросмотре)
-        self.client.status = {"view": view, "connected": self.model.connected, "node": self.model.node,
+        self.client.status = {"locked": not self._lic_ok,"view": view, "connected": self.model.connected, "node": self.model.node,
                               "kind": self.model.kind,
                               "override": "item" if origin == "pin" else (self.model.override or {}).get("widget", ""),
                               "origin": origin, "program": self.program.state(),
@@ -314,6 +326,11 @@ class ScreenApp:
     # ---------- команды Контроллера ----------
     def _control(self, msg: dict) -> None:
         cmd = msg.get("cmd")
+        if cmd == "licence":                   # ключ от Контроллера
+            if self.licence is not None and self.licence.apply(str(msg.get("code", ""))):
+                self._lic_ok, self._lic_at = True, time.time()
+                log.info("licence: %s", self.licence.status())
+            return
         if cmd == "show" and msg.get("widget") == "item":
             from .program import clean_item
             self.program.pin = clean_item(msg.get("item"))

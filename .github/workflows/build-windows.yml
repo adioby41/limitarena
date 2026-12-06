@@ -58,6 +58,10 @@ jobs:
           --add-data "src/limit_arena/screen/assets;limit_arena/screen/assets"
           --hidden-import PySide6.QtQuick --hidden-import PySide6.QtQml --hidden-import PySide6.QtQuickControls2 --hidden-import PySide6.QtMultimedia
           packaging/control_entry.py
+      - name: Build LimitKeys
+        run: >
+          pyinstaller --noconfirm --clean --onedir --name LimitKeys --icon packaging/icons/control.ico
+          --paths src packaging/keys_entry.py
       - name: Assemble kit
         shell: pwsh
         run: |
@@ -81,8 +85,12 @@ jobs:
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
+          LIMIT_CI_KEY: ${{ secrets.LIMIT_CI_KEY }}
         run: |
           $h = New-Item -ItemType Directory -Force smoke
+          # ключ для проверки — секрет репозитория LIMIT_CI_KEY; без него проверяется, что всё заперто
+          $haveKey = [bool]$env:LIMIT_CI_KEY
+          if ($haveKey) { Set-Content -Encoding utf8 -NoNewline (Join-Path $h.FullName "limit.key") $env:LIMIT_CI_KEY }
           $c = Start-Process -FilePath "LIMIT_Arena/Сборщик/LimitCollector.exe" -ArgumentList "--demo","--home",$h.FullName,"--ws-port","18092" -PassThru
           $s = Start-Process -FilePath "LIMIT_Arena/Экран/LimitScreen.exe" -ArgumentList "--collector","ws://127.0.0.1:18092","--mode","led","--geometry","0,0,336,168","--no-preview","--control-port","18094","--home",$h.FullName -PassThru
           $k = Start-Process -FilePath "LIMIT_Arena/Контроллер/LimitControl.exe" -ArgumentList "--screen","127.0.0.1:18094","--home",$h.FullName -PassThru
@@ -93,16 +101,26 @@ jobs:
           Start-Sleep -Seconds 1
           $log = Get-Content -Raw -Encoding utf8 (Join-Path $h.FullName "logs/screen.log")
           Write-Output $log
-          if ($log -notmatch "connected to ws://127.0.0.1:18092") { throw "LimitScreen did not connect" }
-          if ($log -notmatch "screen shows: field") { throw "LimitScreen did not render field data" }
           $clog = Get-Content -Raw -Encoding utf8 (Join-Path $h.FullName "logs/control.log")
           Write-Output $clog
-          if ($clog -notmatch "screen 127.0.0.1:18094 connected") { throw "LimitControl did not reach the screen" }
+          if ($haveKey) {
+            if ($log -notmatch "connected to ws://127.0.0.1:18092") { throw "LimitScreen did not connect" }
+            if ($log -notmatch "screen shows: field") { throw "LimitScreen did not render field data" }
+            if ($clog -notmatch "screen 127.0.0.1:18094 connected") { throw "LimitControl did not reach the screen" }
+          } else {
+            if ($log -notmatch "screen shows: text") { throw "LimitScreen without key must show lock text" }
+            if ($clog -notmatch "Нет ключа") { throw "LimitControl without key must be locked" }
+            if ($clog -match "screen 127.0.0.1:18094 connected") { throw "LimitControl without key must not connect" }
+          }
           Get-ChildItem -Recurse -Directory LIMIT_Arena -Include logs, data, cache, media | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
           Compress-Archive -Path LIMIT_Arena -DestinationPath "LIMIT_Arena_v$env:VER.zip" -Force
           Compress-Archive -Path "LIMIT_Arena/Сборщик" -DestinationPath "LIMIT_Collector_v$env:VER.zip" -Force
           Compress-Archive -Path "LIMIT_Arena/Экран" -DestinationPath "LIMIT_Screen_v$env:VER.zip" -Force
           Compress-Archive -Path "LIMIT_Arena/Контроллер" -DestinationPath "LIMIT_Control_v$env:VER.zip" -Force
+          New-Item -ItemType Directory -Force LIMIT_Keys | Out-Null
+          Copy-Item -Recurse -Force dist/LimitKeys/* LIMIT_Keys/
+          Set-Content -Encoding utf8 "LIMIT_Keys/ПРОЧТИ.txt" "LIMIT Ключи v$env:VER — только для владельца. Положите рядом limit_owner.key и запустите LimitKeys.exe."
+          Compress-Archive -Path LIMIT_Keys -DestinationPath "LIMIT_Keys_v$env:VER.zip" -Force
       - uses: actions/upload-artifact@v4
         with:
           name: LIMIT_Arena-windows
@@ -113,7 +131,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest LIMIT_Arena_v$VER.zip LIMIT_Collector_v$VER.zip LIMIT_Screen_v$VER.zip LIMIT_Control_v$VER.zip \
+          gh release create latest LIMIT_Arena_v$VER.zip LIMIT_Collector_v$VER.zip LIMIT_Screen_v$VER.zip LIMIT_Control_v$VER.zip LIMIT_Keys_v$VER.zip \
             --title "LIMIT Арена v$VER" \
-            --notes "Версия $VER (коммит ${GITHUB_SHA::7}). Всё сразу — LIMIT_Arena. По отдельности: LIMIT_Collector — Сборщик (компьютер с Lynx), LIMIT_Screen — Экран (компьютер у табло), LIMIT_Control — Контроллер (ноутбук оператора). Source code не нужен. Инструкция — НАСТРОЙКА.txt." \
+            --notes "Версия $VER (коммит ${GITHUB_SHA::7}). Всё сразу — LIMIT_Arena. По отдельности: LIMIT_Collector — Сборщик (компьютер с Lynx), LIMIT_Screen — Экран (компьютер у табло), LIMIT_Control — Контроллер (ноутбук оператора). LIMIT_Keys — генератор ключей, только для владельца. Source code не нужен. Инструкция — НАСТРОЙКА.txt." \
             --target "$GITHUB_SHA"

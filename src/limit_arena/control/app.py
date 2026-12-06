@@ -37,6 +37,10 @@ class ControlBridge(QObject):
         self._grabs: list = []
         self.shot_timer = QTimer(interval=1000, timeout=self._shoot)
         self.shot_timer.start()
+        self.guard = None                     # licence.Guard; None — без проверки (тесты)
+        self.on_unlock = None                 # запуск сети Контроллера после ввода ключа
+        self.lic_timer = QTimer(interval=60_000, timeout=self._check_licence)
+        self.lic_timer.start()
         self._seen = (-1, None)
         self.timer = QTimer(interval=250, timeout=self._poll)
         self.timer.start()
@@ -148,6 +152,68 @@ class ControlBridge(QObject):
             log.exception("отчёт")
             return ""
         return QUrl.fromLocalFile(str(p)).toString() if p else ""
+
+    # ---------- ключ ----------
+    def set_guard(self, guard, on_unlock=None) -> None:
+        self.guard, self.on_unlock = guard, on_unlock
+        self._check_licence()
+
+    def _check_licence(self) -> None:
+        if self.guard is None:
+            return
+        ok = self.guard.check()
+        code = self.guard.code if ok else ""
+        if code != self.core.licence_code or self.core.locked == ok:
+            self.core.locked = not ok
+            self.core.licence_code = code
+            self.changed.emit()
+        if ok and self.on_unlock is not None:
+            cb, self.on_unlock = self.on_unlock, None
+            cb()
+
+    def get_locked(self) -> bool:
+        return self.guard is not None and self.core.locked
+
+    def get_licence(self) -> str:
+        return self.guard.status() if self.guard is not None else ""
+
+    locked = Property(bool, get_locked, notify=changed)
+    licence = Property(str, get_licence, notify=changed)
+
+    @Slot(str, result=str)
+    def applyKey(self, text: str) -> str:
+        """Ключ вставлен или выбран файлом (file:///…): "" — принят, иначе почему нет."""
+        if self.guard is None:
+            return ""
+        if text.startswith("file:"):
+            try:
+                text = Path(QUrl(text).toLocalFile()).read_text(encoding="utf-8-sig", errors="replace")
+            except OSError:
+                return "Не удалось прочитать файл"
+        ok = self.guard.apply(text)
+        self._check_licence()
+        self.changed.emit()
+        return "" if ok else self.guard.error
+
+    @Slot(result=str)
+    def athletesInfo(self) -> str:
+        a = getattr(self.core, "athletes", None)
+        if a is None:
+            return "Папки athletes нет."
+        a.refresh()
+        return a.summary()
+
+    @Slot(str, result=str)
+    def importAthletes(self, url: str) -> str:
+        """athletes.zip с портала или athletes.csv — в папку athletes, сразу в работу."""
+        a = getattr(self.core, "athletes", None)
+        if a is None:
+            return "Папки athletes нет."
+        try:
+            return a.import_file(Path(QUrl(url).toLocalFile()))
+        except Exception:
+            log.exception("спортсмены")
+            return "Не удалось загрузить файл."
 
     @Slot(str)
     def setProfile(self, name: str) -> None:

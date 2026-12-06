@@ -26,7 +26,7 @@ def settle(ms=300):
     loop.exec()
 
 
-def test_control_window_renders(app):
+def test_control_window_renders(app, tmp_path):
     core = ControlCore(discovery_port=0)
     core.screens = {
         "10.0.0.2:8094": {"addr": "10.0.0.2:8094", "name": "Табло сектор 1", "online": True, "connected": True,
@@ -46,5 +46,16 @@ def test_control_window_renders(app):
     settle(800)
     img = win.grabWindow()
     assert img.width() > 0 and len(bridge.get_screens()) == 2
+    # без ключа: заслонка «Нужен ключ», команды экранам не уходят
+    from PySide6.QtCore import QObject
+    from limit_arena.licence import Guard
+    gate = win.rootObject().findChild(QObject, "keyGate")
+    assert gate.property("visible") is False
+    bridge.set_guard(Guard(tmp_path))
+    settle(300)
+    assert gate.property("visible") is True and core.locked
+    assert bridge.applyKey("LIMIT-AAAA") != ""
+    if os.environ.get("LIMIT_SHOT"):
+        win.grabWindow().save(os.environ["LIMIT_SHOT"])
     win.close()
     assert warnings == []

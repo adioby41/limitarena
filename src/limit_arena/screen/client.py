@@ -41,6 +41,7 @@ class CollectorClient:
         self.demo = demo
         self.inbox: queue.Queue = queue.Queue()
         self.control_port = control_port
+        self.licence_code = ""                       # действующий ключ экрана — для Сборщика без ключа
         self.info = info or (lambda: {})          # что объявлять в сети (id, name…)
         self.status: dict = {}                    # последнее состояние экрана — ставит окно Qt
         self._ws = None
@@ -74,12 +75,23 @@ class CollectorClient:
                             m = json.loads(raw)
                         except ValueError:
                             continue
+                        if await self._give_licence(ws, m):
+                            continue
                         m["_src"] = url
                         self.inbox.put(m)
             except (OSError, asyncio.TimeoutError, websockets.exceptions.WebSocketException) as e:
                 log.debug("source %s: %s", url, e)
             self.inbox.put({"type": "_connected", "value": False, "_src": url})
             await asyncio.sleep(RECONNECT_SEC)
+
+    async def _give_licence(self, ws, m) -> bool:
+        """Сборщик без ключа: экран передаёт ему ключ, полученный от Контроллера."""
+        if not isinstance(m, dict) or m.get("type") != "locked":
+            return False
+        if self.licence_code:
+            await ws.send(json.dumps({"type": "licence", "code": self.licence_code}))
+            log.info("licence -> collector")
+        return True
 
     async def _main(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -97,9 +109,11 @@ class CollectorClient:
                     self.inbox.put({"type": "_connected", "value": True})
                     async for raw in ws:
                         try:
-                            self.inbox.put(json.loads(raw))
+                            m = json.loads(raw)
                         except ValueError:
                             continue
+                        if not await self._give_licence(ws, m):
+                            self.inbox.put(m)
             except (OSError, asyncio.TimeoutError, websockets.exceptions.WebSocketException) as e:
                 log.debug("collector %s: %s", self.url, e)
             self._ws = None
@@ -160,7 +174,7 @@ class CollectorClient:
             self.inbox.put({"type": "_control", "cmd": "collector", "url": self.url})
             if self._ws is not None:
                 await self._ws.close()             # цикл переподключится уже к новому адресу
-        elif cmd in ("show", "name", "group", "schedule", "program", "profile", "resume", "intro"):
+        elif cmd in ("show", "name", "group", "schedule", "program", "profile", "resume", "intro", "licence"):
             self.inbox.put({"type": "_control", **msg})
 
     def _status_json(self) -> str:

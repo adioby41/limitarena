@@ -297,6 +297,34 @@ Rectangle {
         }
     }
 
+    // ---------- справка о спортсменах (представление) ----------
+    FileDialog {
+        id: athDlg
+        title: "Спортсмены: athletes.zip с портала или athletes.csv"
+        nameFilters: ["Выгрузка с портала или таблица (*.zip *.csv)"]
+        onAccepted: athPop.text = control.importAthletes(selectedFile.toString())
+    }
+    Popup {
+        id: athPop
+        objectName: "athPop"
+        property string text: ""
+        anchors.centerIn: Overlay.overlay
+        width: 560; modal: true; padding: 20
+        background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
+        ColumnLayout {
+            anchors.fill: parent; spacing: 12
+            Text { text: "СПОРТСМЕНЫ ДЛЯ ПРЕДСТАВЛЕНИЯ"; color: root.ecru; font.family: root.head; font.pixelSize: 18 }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.ecru; font.pixelSize: 13; text: athPop.text }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 12
+                   text: "На портале: Старт → «Спортсмены для Арены (zip)». Номера, PB и SB по видам и фото подхватятся сами." }
+            RowLayout {
+                Item { Layout.fillWidth: true }
+                Pill { label: "Закрыть"; onClicked: athPop.close() }
+                Pill { label: "Загрузить файл…"; active: true; onClicked: athDlg.open() }
+            }
+        }
+    }
+
     // ---------- QR-код пульта ----------
     Popup {
         id: qrPop
@@ -590,6 +618,8 @@ Rectangle {
                        anchors.verticalCenter: parent.verticalCenter }
                 Text { text: "v" + (typeof appVersion !== "undefined" ? appVersion : ""); color: root.muted; font.pixelSize: 12
                        anchors.verticalCenter: parent.verticalCenter }
+                Text { text: (control && control.licence) || ""; color: root.muted; font.pixelSize: 12
+                       anchors.verticalCenter: parent.verticalCenter }
             }
             // мероприятие: своя база в Сборщиках, свои логотипы, программы и расписания экранов
             Row {
@@ -606,6 +636,8 @@ Rectangle {
                 Pill { label: "Новое…"; anchors.verticalCenter: parent.verticalCenter; onClicked: { newProf.text = ""; profNew.open() } }
                 Pill { label: "Отчёт PDF"; anchors.verticalCenter: parent.verticalCenter
                        onClicked: { repPop.url = control.makeReport(); repPop.open() } }
+                Pill { label: "Спортсмены…"; anchors.verticalCenter: parent.verticalCenter
+                       onClicked: { athPop.text = control.athletesInfo(); athPop.open() } }
             }
             Row {
                 spacing: 10; height: 40
@@ -930,6 +962,52 @@ Rectangle {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // ---------- ключ: без действующего Контроллер не работает ----------
+    FileDialog {
+        id: keyDlg
+        title: "Файл с ключом LIMIT Арены"
+        nameFilters: ["Ключ (*.txt *.key)", "Все файлы (*)"]
+        onAccepted: keyGate.err = control.applyKey(selectedFile.toString())
+    }
+    Rectangle {
+        id: keyGate
+        objectName: "keyGate"
+        property string err: ""
+        visible: !!(control && control.locked)
+        anchors.fill: parent; z: 1000
+        color: "#16181A"
+        MouseArea { anchors.fill: parent; hoverEnabled: true }       // окно под заслонкой не нажимается
+        ColumnLayout {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 60, 720); spacing: 14
+            Text { text: "LIMIT АРЕНА"; color: root.lime; font.family: root.head; font.pixelSize: 16 }
+            Text { text: "Нужен ключ"; color: root.ecru; font.family: root.head; font.pixelSize: 34 }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.red; font.pixelSize: 14
+                   text: keyGate.err || (control ? control.licence : "") }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 13
+                   text: "Ключ выдаёт владелец программы на даты соревнования. Вставьте его (Ctrl+V) или выберите файл. "
+                         + "Экраны и Сборщики получат ключ от Контроллера сами." }
+            Rectangle {
+                Layout.fillWidth: true; Layout.preferredHeight: 110; radius: 10
+                color: "#16181A"; border.color: keyIn.activeFocus ? root.lime : root.line
+                TextArea {
+                    id: keyIn
+                    objectName: "keyIn"
+                    anchors.fill: parent; anchors.margins: 6
+                    wrapMode: TextEdit.WrapAnywhere; color: root.ecru; font.family: "Consolas"; font.pixelSize: 13
+                    placeholderText: "LIMIT-…"; placeholderTextColor: root.muted
+                    background: null
+                }
+            }
+            RowLayout {
+                Item { Layout.fillWidth: true }
+                Pill { label: "Из файла…"; onClicked: keyDlg.open() }
+                Pill { label: "Применить"; active: true
+                       onClicked: { keyGate.err = control.applyKey(keyIn.text); if (!keyGate.err) keyIn.text = "" } }
             }
         }
     }

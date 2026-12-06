@@ -7,3 +7,7 @@ data/
 logs/
 *.egg-info/
 src/limit_arena/_version.py
+limit.key
+limit.seen
+limit_owner.key
+keys/

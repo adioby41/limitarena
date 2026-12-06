@@ -52,6 +52,8 @@ class ControlCore:
         self._ws: dict[str, object] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
         self.version = 0                          # растёт при любом изменении — окну пора перерисоваться
+        self.licence_code = ""                   # действующий ключ Контроллера — раздаётся экранам и Сборщикам
+        self.locked = False                      # нет ключа: команды экранам не уходят (ставит окно Контроллера)
         self._thread: threading.Thread | None = None
         # Сборщики: Контроллер сам читает их данные — каталог видов и забегов для таблиц и очереди
         self.col_models: dict = {}                # url -> ScreenModel
@@ -171,6 +173,11 @@ class ControlCore:
                             continue
                         if msg.get("type") == "journal":
                             self._journals[url] = msg
+                            continue
+                        if msg.get("type") == "locked":        # Сборщик без ключа — отдать свой
+                            if self.licence_code:
+                                await ws.send(json.dumps({"type": "licence", "code": self.licence_code}))
+                                log.info("licence -> collector %s", url)
                             continue
                         m.apply(msg)
                         if msg.get("type") == "snapshot":
@@ -345,8 +352,10 @@ class ControlCore:
             return False
         extra = {}
         ath = getattr(self, "athletes", None)
+        if ath:
+            ath.refresh()
         for a in lst["athletes"]:
-            info = ath.find(a["bib"], a["surname"], a["firstname"]) if ath else {}
+            info = ath.find(a["bib"], a["surname"], a["firstname"], item.get("event_no")) if ath else {}
             e = {k: info.get(k, "") for k in ("pb", "sb") if info.get(k)}
             ph = ath.photo(info, a["bib"]) if ath else None
             if ph is not None:
@@ -412,6 +421,7 @@ class ControlCore:
             try:
                 async with websockets.connect(url, open_timeout=3, max_size=4 * 1024 * 1024) as ws:
                     self._ws[addr] = ws
+                    sent_lic = 0.0
                     log.info("screen %s connected", addr)
                     if self.profile_chosen:
                         await ws.send(json.dumps({"cmd": "profile", "name": self.profile}, ensure_ascii=False))
@@ -422,6 +432,10 @@ class ControlCore:
                         except ValueError:
                             continue
                         if msg.get("type") == "screen":
+                            if msg.get("locked") and self.licence_code and time.time() - sent_lic > 10:
+                                sent_lic = time.time()            # экран без ключа — отдать свой
+                                await ws.send(json.dumps({"cmd": "licence", "code": self.licence_code}))
+                                log.info("licence -> screen %s", addr)
                             st = self.screens.setdefault(addr, {"addr": addr})
                             st.update(msg, online=True, seen=time.time())
                             self.version += 1
@@ -437,8 +451,8 @@ class ControlCore:
 
     # ---------- команды (из любого потока) ----------
     def send(self, addr: str, msg: dict) -> None:
-        if self.loop is None:
-            return
+        if self.loop is None or (self.locked and msg.get("cmd") != "licence"):
+            return                                # без ключа Контроллер экранами не управляет
         self.loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self._send(addr, msg)))
 
     async def _send(self, addr: str, msg: dict) -> None:
