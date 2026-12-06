@@ -81,3 +81,22 @@ def test_board_tables_clear_and_results(tmp_path):
     assert any(d["type"] == "clear" for d in deltas)               # 000-0-00
     res = [d for d in deltas if d["type"] == "heat" and d["kind"] == "results"]
     assert res and res[0]["wind"] in ("", "+1.2")
+
+
+REC3 = Path(__file__).parent / "fixtures" / "lynx" / "2026-12-06_finish_startlists_results.raw"
+
+
+def test_live_startlists_and_results_06_12(tmp_path):
+    c = Collector(Config(home=tmp_path, kind="finish", raw=False))
+    deltas = []
+    for _, chunk in read_records(REC3):
+        deltas += c.feed("results", chunk)
+    heats = [(d["kind"], d["name"], d["wind"], len(d["lines"])) for d in deltas if d["type"] == "heat"]
+    assert heats == [("start", "Бег 60 Девушки U18", "", 8),
+                     ("start", "100 Meter Hurdles Women", "+0.6", 8),
+                     ("results", "Бег 400 шт Мужчины", "", 4)]
+    res = [d for d in deltas if d["type"] == "heat"][-1]
+    assert [l["time"] for l in res["lines"]] == ["52.01", "56.00", "56.441", "56.444"]
+    assert not [d for d in deltas if d["type"] == "timer"]          # время суток не стало секундомером
+    snap = c.store.snapshot()
+    assert {(h["event_no"], h["kind"]) for h in snap["heats"]} == {("5", "start"), ("17", "start"), ("1", "results")}
