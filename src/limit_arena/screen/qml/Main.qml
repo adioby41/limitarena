@@ -47,7 +47,7 @@ Item {
             var c = getContext("2d"), u = th.u;
             c.reset();
             var cx = stage.x + 400 * u, cy = stage.y + 230 * u;   // центр виража — за правым нижним углом
-            c.lineWidth = Math.max(2, 3.2 * u);
+            c.lineWidth = Math.max(4, 6.4 * u);
             for (var i = 0; i < 9; i++) {
                 var r = (110 + i * 19) * u;
                 c.strokeStyle = i === 0 ? "#34421A" : "#1D1D1D";   // внутренняя бровка чуть в лайм
