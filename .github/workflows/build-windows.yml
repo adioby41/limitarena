@@ -1,7 +1,10 @@
 name: build-windows
 on:
   push:
+    branches: [main]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -27,8 +30,20 @@ jobs:
           Copy-Item -Recurse dist/LimitCollector/* LIMIT_Arena/
           Copy-Item lynx_scripts/*.lss LIMIT_Arena/
           Copy-Item tools/limit_power.bat LIMIT_Arena/
+          Copy-Item packaging/kit/* LIMIT_Arena/
           Copy-Item README.md LIMIT_Arena/README.txt
+          Compress-Archive -Path LIMIT_Arena -DestinationPath LIMIT_Arena.zip -Force
       - uses: actions/upload-artifact@v4
         with:
           name: LIMIT_Arena-windows
           path: LIMIT_Arena
+      - name: Publish release "latest"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest LIMIT_Arena.zip \
+            --title "LIMIT Арена — последняя сборка" \
+            --notes "Сборка из коммита ${GITHUB_SHA::7}. Скачайте LIMIT_Arena.zip, распакуйте, откройте НАСТРОЙКА.txt." \
+            --target "$GITHUB_SHA"

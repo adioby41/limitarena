@@ -165,6 +165,7 @@ class Collector:
 
     async def _listen(self, channel: str, port: int):
         async def handle(reader, writer):
+            log.info("%s: Lynx connected from %s", channel, writer.get_extra_info("peername"))
             await self._pump(channel, reader)
             writer.close()
         return await asyncio.start_server(handle, self.cfg.host, port)
