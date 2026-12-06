@@ -90,7 +90,10 @@ jobs:
           $h = New-Item -ItemType Directory -Force smoke
           # ключ для проверки — секрет репозитория LIMIT_CI_KEY; без него проверяется, что всё заперто
           $haveKey = [bool]$env:LIMIT_CI_KEY
-          if ($haveKey) { Set-Content -Encoding utf8 -NoNewline (Join-Path $h.FullName "limit.key") $env:LIMIT_CI_KEY }
+          if ($haveKey) {
+            Set-Content -Encoding utf8 -NoNewline (Join-Path $h.FullName "limit.key") $env:LIMIT_CI_KEY
+            Write-Output ("CI key: {0} chars, starts {1}" -f $env:LIMIT_CI_KEY.Trim().Length, $env:LIMIT_CI_KEY.Trim().Substring(0, [Math]::Min(6, $env:LIMIT_CI_KEY.Trim().Length)))
+          }
           $c = Start-Process -FilePath "LIMIT_Arena/Сборщик/LimitCollector.exe" -ArgumentList "--demo","--home",$h.FullName,"--ws-port","18092" -PassThru
           $s = Start-Process -FilePath "LIMIT_Arena/Экран/LimitScreen.exe" -ArgumentList "--collector","ws://127.0.0.1:18092","--mode","led","--geometry","0,0,336,168","--no-preview","--control-port","18094","--home",$h.FullName -PassThru
           $k = Start-Process -FilePath "LIMIT_Arena/Контроллер/LimitControl.exe" -ArgumentList "--screen","127.0.0.1:18094","--home",$h.FullName -PassThru

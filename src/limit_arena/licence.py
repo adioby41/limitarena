@@ -83,10 +83,13 @@ class Guard:
         self.public_key = public_key
         self.lic: Licence | None = None
         self.error = ""
+        self.file_error = ""
         try:
-            self.lic = parse((self.home / KEY_FILE).read_text(encoding="utf-8"), public_key)
-        except (OSError, BadKey):
+            self.lic = parse((self.home / KEY_FILE).read_text(encoding="utf-8-sig", errors="replace"), public_key)
+        except OSError:
             self.lic = None
+        except BadKey as e:                  # файл есть, но ключ в нём не годится — сказать почему
+            self.lic, self.file_error = None, f"В {KEY_FILE}: {e}"
 
     def _seen(self) -> date | None:
         try:
@@ -97,7 +100,7 @@ class Guard:
     def check(self, today: date | None = None) -> bool:
         today = today or date.today()
         if self.lic is None:
-            self.error = "Нет ключа"
+            self.error = self.file_error or "Нет ключа"
             return False
         seen = self._seen()
         if seen and today < seen:
