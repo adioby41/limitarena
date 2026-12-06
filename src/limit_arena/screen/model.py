@@ -252,35 +252,60 @@ class ScreenModel:
         if not key:
             return "", []
         ev = next((e for e in d.get("events", []) if [e["event_no"], e["round"]] == list(key)[:2]), {})
-        vertical = ev.get("subtype") == "jump_v"
-        ros = d.get("roster", {}).get(f"{key[0]}|{key[1]}", {})
-        out = []
-        for bib, a in ros.items():
-            best = a.get("best") or ""
-            if vertical:
-                cleared = [v["height"] for v in d.get("vertical", []) if v["event_no"] == key[0]
-                           and v["round"] == key[1] and v["bib"] == bib and "O" in (v["marks"] or "")]
-                if cleared:
-                    best = max(cleared, key=lambda h: _float(h) or 0)
-            else:
-                marks = [a2["mark"] for a2 in d.get("attempts", []) if a2["event_no"] == key[0]
-                         and a2["round"] == key[1] and a2["bib"] == bib and mark_value(a2["mark"])]
-                if marks:
-                    best = max(marks, key=lambda m: mark_value(m) or 0)
-            out.append({**a, "best": best})
-        if out and not any(str(a["place"]).isdigit() for a in out):      # мест нет — по лучшему результату
-            out.sort(key=lambda a: -(_float(a["best"]) or 0))
-            for i, a in enumerate(out):
-                a["place"] = str(i + 1) if _float(a["best"]) else ""
-        prize = sorted((a for a in out if str(a["place"]).isdigit() and int(a["place"]) <= 3 and a["best"]),
-                       key=lambda a: int(a["place"]))
+        ranked = self.field_ranking(key[0], key[1], ev.get("subtype") == "jump_v")
         rows = []
-        for a in prize:
+        for a in ranked:
+            if int(a["place"]) > 3:
+                break
             sur, ini = split_name(a["name"])
             fk = flag_key(a["team"])
             rows.append({"place": str(a["place"]), "surname": sur, "initial": ini, "flag": fk,
                          "flagLabel": FLAG_LABELS.get(fk, fk), "result": a["best"]})
         return event_title(ev.get("name", "")), rows
+
+    def field_ranking(self, ev_no, rnd, vertical: bool) -> list[dict]:
+        """Места считаем сами по всем попыткам (правила WA), а не по месту, которое FieldLynx
+        прислал при вызове спортсмена, — то устаревает, как только кто-то его обходит.
+        Высота/шест: лучшая взятая высота; при равенстве — меньше неудач на ней,
+        затем меньше неудач всего до неё включительно. Длина/метания: лучшая попытка,
+        при равенстве — следующая лучшая и т. д. Совсем равные делят место."""
+        d = self.data
+        ros = d.get("roster", {}).get(f"{ev_no}|{rnd}", {})
+        scored = []
+        for bib, a in ros.items():
+            if vertical:
+                rows = sorted((v for v in d.get("vertical", []) if v["event_no"] == ev_no and v["round"] == rnd
+                               and v["bib"] == bib), key=lambda v: _float(v["height"]) or 0)
+                cleared = [v for v in rows if "O" in (v["marks"] or "")]
+                if not cleared:
+                    continue
+                top = cleared[-1]
+                h = _float(top["height"]) or 0
+                at_best = (top["marks"] or "").split("O")[0].count("X")
+                total = sum((v["marks"] or "").count("X") for v in rows if (_float(v["height"]) or 0) <= h)
+                score = (h, -at_best, -total)
+                best = top["height"]
+            else:
+                marks = sorted((mark_value(x["mark"]) for x in d.get("attempts", []) if x["event_no"] == ev_no
+                                and x["round"] == rnd and x["bib"] == bib and mark_value(x["mark"])), reverse=True)
+                if not marks:
+                    continue
+                score = tuple(marks)
+                best = next(x["mark"] for x in d.get("attempts", []) if x["event_no"] == ev_no and x["round"] == rnd
+                            and x["bib"] == bib and mark_value(x["mark"]) == marks[0])
+            scored.append((score, {**a, "best": best}))
+        scored.sort(key=lambda t: t[0], reverse=True)
+        out, prev, place = [], None, 0
+        for i, (sc, a) in enumerate(scored):
+            if sc != prev:
+                place = i + 1
+                prev = sc
+            out.append({**a, "place": place})
+        if not out:                                   # данных попыток нет — таблица FieldLynx
+            st = d.get("standings", {}).get(f"{ev_no}|{rnd}") or []
+            out = [{**r, "place": int(r["place"])} for r in st if str(r.get("place", "")).isdigit()]
+            out.sort(key=lambda r: r["place"])
+        return out
 
     def _override_view(self, base: dict, now: float) -> dict | None:
         o = self.override

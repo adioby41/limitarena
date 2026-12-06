@@ -186,3 +186,12 @@ def test_results_in_progress_show_only_evaluated(tmp_path):
     m.apply({"type": "delta", "items": col.feed("results", page.encode("utf-16le"))}, now=2)
     v = m.view(now=100)
     assert v["mode"] == "results" and [r["surname"] for r in v["rows"]] == ["VAUGHN", "MCCRAY"]
+
+
+def test_field_podium_ranks_by_rules_not_stale_places(tmp_path):
+    """Место из FieldLynx приходит при вызове и устаревает; итоги считаются по всем попыткам."""
+    m = replay(tmp_path, "field", [("results", "2026-12-06_sector1_hj_lj_women_results.raw"),
+                                   ("timer", "2026-12-06_sector1_hj_lj_women_timer.raw")])
+    ev = next(e for e in m.data["events"] if e["subtype"] == "jump_v")
+    rk = m.field_ranking(ev["event_no"], ev["round"], True)
+    assert [(r["place"], r["name"].split()[-1], r["best"]) for r in rk][:2] == [(1, "Селиверстов", "1.25"), (2, "Сергеев", "1.10")]

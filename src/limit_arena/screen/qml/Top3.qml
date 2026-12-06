@@ -10,8 +10,9 @@ Item {
     readonly property var rows: view.rows || []
     readonly property var colors: ({ "1": "#F2C230", "2": "#D3D8DF", "3": "#D98A45" })
     readonly property var heights: ({ "1": 52, "2": 38, "3": 26 })
-    readonly property var order: ({ "2": 0, "1": 1, "3": 2 })
-    readonly property var delays: ({ "3": 0, "2": 350, "1": 700 })
+    // по порядку в списке (а не по номеру места): при дележе мест две «1» не встают в одну колонку
+    readonly property var slotX: [1, 0, 2]          // 1-й в центре, 2-й слева, 3-й справа
+    readonly property var delays: [700, 350, 0]
 
     FitText {
         x: 10 * u; y: 2 * u
@@ -22,8 +23,8 @@ Item {
         Item {
             id: col
             readonly property string pl: String(modelData.place)
-            readonly property real hh: (w.heights[pl] || 26) * u
-            x: (10 + (w.order[pl] !== undefined ? w.order[pl] : 2) * 108) * u
+            readonly property real hh: [52, 38, 26][Math.min(index, 2)] * u
+            x: (10 + w.slotX[Math.min(index, 2)] * 108) * u
             width: 100 * u; height: 168 * u
             FitText {
                 id: nm
@@ -49,7 +50,7 @@ Item {
             }
             SequentialAnimation {
                 running: true
-                PauseAnimation { duration: w.delays[col.pl] || 0 }
+                PauseAnimation { duration: w.delays[Math.min(index, 2)] }
                 NumberAnimation { target: grow; property: "yScale"; from: 0; to: 1.06; duration: 380; easing.type: Easing.OutCubic }
                 NumberAnimation { target: grow; property: "yScale"; to: 1; duration: 120 }
                 ParallelAnimation {
