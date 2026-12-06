@@ -32,7 +32,7 @@ class ScreenView(QObject):
 
 
 def make_view(screen_view: ScreenView, layout: str = "standard",
-              background: str = "#0C0D0E", transparent: bool = False) -> QQuickView:
+              background: str = "#000000", transparent: bool = False) -> QQuickView:
     v = QQuickView()
     v.setResizeMode(QQuickView.SizeRootObjectToView)
     ctx = v.rootContext()
@@ -40,6 +40,9 @@ def make_view(screen_view: ScreenView, layout: str = "standard",
     ctx.setContextProperty("screenLayout", layout)
     ctx.setContextProperty("screenBackground", "transparent" if transparent else background)
     ctx.setContextProperty("assetsUrl", QUrl.fromLocalFile(str(ASSETS)).toString())
+    # какие флаги есть картинками (остальные — плашка с подписью, без предупреждений QML)
+    flags_dir = ASSETS / "flags"
+    ctx.setContextProperty("availableFlags", sorted(p.stem for p in flags_dir.glob("*.png")) if flags_dir.exists() else [])
     if transparent:
         v.setColor(QColor(0, 0, 0, 0))
     else:

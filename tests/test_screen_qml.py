@@ -17,20 +17,31 @@ FIELD = {"mode": "field", "subtype": "jump_h", "eventName": "Прыжок в д�
          "timerFrac": 0.95, "timerLow": False, "result": "", "wind": "", "windOver": False,
          "height": "", "lastMark": "", "markLabel": "",
          "series": [{"n": 1, "mark": "8.20", "wind": "+0.3", "windOver": False, "best": True}],
-         "best": "8.20", "connected": True}
+         "best": "8.20", "connected": True, "surname": "МИРОНЧИК-ИВАНОВА", "initial": "С.",
+         "flag": "Gr", "flagLabel": "ГРО", "marks": ""}
+ROW1 = {"place": "1", "lane": "3", "bib": "217", "name": "Лиза Отскокова", "team": "Брестская",
+        "time": "5.15", "delta": "", "status": "", "statusEn": "", "reaction": "", "reactionWarn": False,
+        "surname": "ОТСКОКОВА", "initial": "Л.", "flag": "Br", "flagLabel": "БРЕ"}
+ROWS = [ROW1] + [dict(ROW1, place=str(i), lane=str(i), time=f"5.{20+i}", surname=f"БЕГУНОВА{i}") for i in range(2, 7)] + \
+       [dict(ROW1, place="", lane="8", time="", status="ФС", statusEn="DQ", surname="ПЛАНКИНА", flag="LTU")]
 VIEWS = [
     {"mode": "idle", "timeOfDay": "1:22:35", "connected": True},
     FIELD,
     dict(FIELD, slot="result", result="X", wind=""),
     dict(FIELD, subtype="throw", slot="result", result="12.12"),
-    dict(FIELD, subtype="jump_v", slot="result", height="1.20", lastMark="O", markLabel="ВЗЯТА",
+    dict(FIELD, subtype="jump_v", slot="result", height="1.20", lastMark="O", markLabel="ВЗЯТА", marks="XO",
          heights=[{"height": "1.20", "marks": "XO"}]),
+    dict(FIELD, subtype="jump_v", slot="timer", height="1.94", marks="X", timerText="2:45", timerLow=False),
+    dict(FIELD, subtype="jump_v", slot="timer", height="1.20", marks="X", timerText="12", timerLow=True, timerFrac=0.2),
+    {"mode": "start", "eventName": "Бег 60 Девушки U18", "heatLabel": "Забег 2", "official": False, "wind": "",
+     "windOver": False, "clockText": "", "message": "", "connected": True, "rows": ROWS},
+    {"mode": "finish", "eventName": "Бег 60 Девушки U18", "heatLabel": "Забег 2", "official": False, "wind": "",
+     "windOver": False, "clockText": "", "message": "", "connected": True, "rows": ROWS},
+    {"mode": "clock", "eventName": "400 м с/б", "heatLabel": "Забег 1", "clockText": "52.3", "clockStopped": True,
+     "rows": [], "official": False, "wind": "", "windOver": False, "message": "", "connected": True},
     {"mode": "results", "eventName": "Бег 60", "heatLabel": "Забег 2", "official": True,
      "wind": "+0.6", "windOver": False, "clockText": "", "message": "Награждение", "connected": False,
-     "rows": [{"place": "1", "lane": "3", "bib": "217", "name": "Лиза Отскокова", "team": "Брестская",
-               "time": "5.15", "delta": "", "status": "", "reaction": "", "reactionWarn": False},
-              {"place": "", "lane": "1", "bib": "215", "name": "Ирина Планкина", "team": "Могилевская",
-               "time": "", "delta": "", "status": "ФС", "reaction": "", "reactionWarn": False}]},
+     "rows": ROWS},
     {"mode": "clock", "eventName": "100 м", "heatLabel": "Забег 1", "clockText": "7.6", "rows": [],
      "official": False, "wind": "", "windOver": False, "message": "", "connected": True},
 ]
@@ -47,7 +58,7 @@ def settle(ms=150):
     loop.exec()
 
 
-@pytest.mark.parametrize("layout,size", [("standard", (960, 540)), ("compact", (336, 168))])
+@pytest.mark.parametrize("layout,size", [("standard", (960, 540)), ("compact", (336, 168)), ("standard", (1920, 1080))])
 def test_all_modes_render_without_qml_warnings(app, layout, size):
     sv = ScreenView()
     v = make_view(sv, layout)

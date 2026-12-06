@@ -13,9 +13,13 @@
 from __future__ import annotations
 
 import time
+import re
 from dataclasses import dataclass, field
 
 CLOCK_STALE_SEC = 1.0          # кадров нет дольше — часы остановлены (после «Стоп»)
+STOP_HOLD_SEC = 120.0          # остановившееся время держим на табло до результатов, но не дольше
+FINISH_SEC = 6.0               # после финиша: сначала карточка победителя забега, потом таблица
+YELLOW_SEC = 15                # ≤15 с на попытку — по правилам поднимается жёлтый флаг
 MESSAGE_SEC = 10.0             # сообщение судьи поверх раскладки
 WIND_LIMIT = 2.0
 REACTION_LIMIT = 0.100
@@ -33,6 +37,52 @@ def _float(v) -> float | None:
 def wind_over(wind: str | None) -> bool:
     w = _float(wind)
     return w is not None and w > WIND_LIMIT
+
+
+# статусы бега из Lynx -> как в протоколах WA
+STATUS_EN = {"ФС": "DQ", "ДК": "DQ", "НС": "DNS", "НФ": "DNF",
+             "FS": "DQ", "DQ": "DQ", "DNS": "DNS", "DNF": "DNF"}
+
+# принадлежность из Lynx -> ключ флага (картинка assets/flags/<ключ>.png)
+FLAG_KEYS = {
+    "брестская": "Br", "br": "Br", "витебская": "Vt", "vt": "Vt", "гомельская": "Gm", "gm": "Gm",
+    "гродненская": "Gr", "gr": "Gr", "минская": "Mn", "mn": "Mn", "могилевская": "Mg",
+    "могилёвская": "Mg", "mg": "Mg", "г.минск": "Mi", "г. минск": "Mi", "минск": "Mi", "mi": "Mi",
+    "беларусь": "BLR", "blr": "BLR", "литва": "LTU", "ltu": "LTU", "латвия": "LAT", "lat": "LAT",
+    "казахстан": "KAZ", "kaz": "KAZ", "узбекистан": "UZB", "uzb": "UZB", "россия": "RUS", "rus": "RUS",
+}
+# подпись-заглушка, если картинки флага нет
+FLAG_LABELS = {"Br": "БРЕ", "Vt": "ВИТ", "Gm": "ГОМ", "Gr": "ГРО", "Mn": "МИН", "Mg": "МОГ", "Mi": "Г.МН"}
+
+
+def flag_key(team: str | None) -> str:
+    """«Гродненская-г.Минск» -> флаг первого региона (он получает очки x1)."""
+    t = (team or "").strip()
+    if not t:
+        return ""
+    first = t.split("-")[0].strip().lower() if not t.lower().startswith("г.") else t.lower()
+    return FLAG_KEYS.get(first, FLAG_KEYS.get(t.lower(), ""))
+
+
+def split_name(name: str | None) -> tuple[str, str]:
+    """Lynx шлёт «Имя Фамилия» -> («ФАМИЛИЯ», «И.»). Двойная фамилия через дефис — одно слово."""
+    parts = (name or "").split()
+    if not parts:
+        return "", ""
+    if len(parts) == 1:
+        return parts[0].upper(), ""
+    return parts[-1].upper(), parts[0][0].upper() + "."
+
+
+_GROUP = re.compile(r"\s+((?:мужчины|женщины|юниоры|юниорки|юноши|девушки|мальчики|девочки|ветераны)\b.*)$", re.I)
+
+
+def event_title(name: str | None) -> str:
+    """«Прыжок в высоту Мужчины» -> «Прыжок в высоту · Мужчины» (как на макете)."""
+    n = (name or "").strip()
+    if " · " in n:
+        return n
+    return _GROUP.sub(r" · \1", n)
 
 
 def mark_value(mark: str | None) -> float | None:
@@ -150,7 +200,7 @@ class ScreenModel:
         total = timer.get("total") or 0
         secs = timer.get("seconds")
         v = {
-            "mode": "field", "subtype": subtype, "eventName": ev.get("name", ""),
+            "mode": "field", "subtype": subtype, "eventName": event_title(ev.get("name", "")),
             "official": bool(ev.get("official")),
             "bib": card.get("bib"), "name": card.get("name") or "", "team": card.get("team") or "",
             "place": card.get("place") or "", "attempt": card.get("attempt") or 0,
@@ -158,12 +208,16 @@ class ScreenModel:
             "timerText": timer.get("text", "") if timer.get("active") else "",
             "timerSeconds": secs or 0, "timerTotal": total,
             "timerFrac": (secs / total) if (secs and total) else 0.0,
-            "timerLow": bool(secs) and (secs <= 15 or (total and secs / total < 0.3)),
+            "timerLow": bool(secs) and secs <= YELLOW_SEC,
             "result": card.get("result") or "", "wind": card.get("wind") or "",
             "windOver": wind_over(card.get("wind")),
             "height": card.get("height") or "", "lastMark": card.get("last_mark") or "",
             "markLabel": MARK_LABELS.get(card.get("last_mark") or "", ""),
+            "marks": card.get("marks") or "",
         }
+        v["surname"], v["initial"] = split_name(v["name"])
+        v["flag"] = flag_key(v["team"])
+        v["flagLabel"] = FLAG_LABELS.get(v["flag"], v["flag"])
         if subtype == "jump_v":
             rows = sorted((r for r in d["vertical"] if r["event_no"] == key[0]
                            and r["round"] == key[1] and r["bib"] == card["bib"]),
@@ -201,18 +255,26 @@ class ScreenModel:
             heat = next((h for h in d["heats"] if [h["event_no"], h["round"], h["heat"]] == k
                          and h["kind"] == cur["kind"]), None)
         results_fresh = heat and heat["kind"] == "results" and self.heat_at >= self.clock_started_at
-        if results_fresh:
+        # часы шли и встали (кадров нет > 1 с), результатов ещё нет — держим последнее время
+        stopped = (not running and bool(timer) and "received" in timer and timer.get("seconds") is not None
+                   and not timer.get("pre_start") and self.clock_started_at > 0
+                   and timer["received"] >= self.heat_at and now - timer["received"] <= STOP_HOLD_SEC
+                   and not (heat and heat["kind"] == "results" and self.heat_at >= timer["received"]))
+        out["clockStopped"] = stopped
+        if results_fresh and self.clock_started_at > 0 and now - self.heat_at <= FINISH_SEC:
+            mode = "finish"                    # забег только что закончился — победитель крупно
+        elif results_fresh:
             mode = "results"
-        elif running:
+        elif running or stopped:
             mode = "clock"
         elif heat:
             mode = "results" if heat["kind"] == "results" else "start"
         else:
             mode = "idle"
         out["mode"] = mode
-        out["clockText"] = timer.get("text", "") if (running or mode == "clock") else ""
+        out["clockText"] = timer.get("text", "") if mode == "clock" else ""
         if heat:
-            out.update(eventName=heat["name"], heatLabel=f"Забег {heat['heat']}",
+            out.update(eventName=event_title(heat["name"]), heatLabel=f"Забег {heat['heat']}",
                        official=bool(heat["official"]), wind=heat.get("wind") or "",
                        windOver=wind_over(heat.get("wind")), rows=self._rows(heat))
         else:
@@ -228,8 +290,14 @@ class ScreenModel:
                          "bib": l.get("bib") or "", "name": l.get("name") or "",
                          "team": l.get("team") or "", "time": l.get("time") or "",
                          "delta": l.get("delta") or "", "status": l.get("status_text") or "",
+                         "statusEn": STATUS_EN.get((l.get("status_text") or "").upper(), l.get("status_text") or ""),
                          "reaction": l.get("reaction") or "",
                          "reactionWarn": rt is not None and 0 < rt < REACTION_LIMIT})
+
+        for r in rows:
+            r["surname"], r["initial"] = split_name(r["name"])
+            r["flag"] = flag_key(r["team"])
+            r["flagLabel"] = FLAG_LABELS.get(r["flag"], r["flag"])
 
         def order(r):
             if r["status"]:

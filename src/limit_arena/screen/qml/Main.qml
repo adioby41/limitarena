@@ -1,70 +1,65 @@
 import QtQuick
 
-// Корень экрана LIMIT Арена. Сцена нарисована в базовом размере раскладки
-// (16:9 — 1920×1080, LED — 336×168) и равномерно масштабируется под окно,
-// поэтому на LED-табло она выводится пиксель в пиксель.
+// Корень экрана LIMIT Арена. Один макет для LED 336×168 и для экрана 16:9:
+// всё задано в «пикселях LED» и умножается на u = min(W/336, H/168).
+// На LED 336×168 это пиксель в пиксель, на 1920×1080 — ×5,71 с полями сверху и снизу.
+// Размеры умножаются (а не масштабируется картинка), поэтому текст остаётся резким.
 Item {
     id: root
     property var view: (typeof screenView !== "undefined" && screenView) ? screenView.data : ({ mode: "idle" })
-    property string layout: (typeof screenLayout !== "undefined") ? screenLayout : "standard"
-    property color bg: (typeof screenBackground !== "undefined") ? screenBackground : "#0C0D0E"
-    readonly property bool compact: layout === "compact"
-    readonly property real baseW: compact ? 336 : 1920
-    readonly property real baseH: compact ? 168 : 1080
+    property color bg: (typeof screenBackground !== "undefined") ? screenBackground : "#000000"
 
-    FontLoader { id: fUnbounded; source: assetsUrl + "/fonts/Unbounded.ttf" }
-    FontLoader { id: fOnest; source: assetsUrl + "/fonts/Onest.ttf" }
-    FontLoader { id: fMono; source: assetsUrl + "/fonts/JetBrainsMono.ttf" }
+    FontLoader { id: fOswald; source: assetsUrl + "/fonts/Oswald-Bold.ttf" }
 
     QtObject {
         id: th
-        readonly property color text: "#ECEBE4"
-        readonly property color text2: "#8E8E93"
-        readonly property color accent: "#C6F432"
-        readonly property color live: "#EC602F"
-        readonly property color warn: "#FF9F0A"
-        readonly property color card: "#16181A"
-        readonly property color sep: "#252729"
-        readonly property color gold: "#EDC168"
-        readonly property string display: fUnbounded.status === FontLoader.Ready ? fUnbounded.font.family : "sans-serif"
-        readonly property string body: fOnest.status === FontLoader.Ready ? fOnest.font.family : "sans-serif"
-        readonly property string mono: fMono.status === FontLoader.Ready ? fMono.font.family : "monospace"
+        readonly property real u: Math.max(0.1, Math.min(root.width / 336, root.height / 168))
+        readonly property color text: "#FFFFFF"
+        readonly property color text2: "#9A9A9A"
+        readonly property color accent: "#C6F432"      // лайм: место, результат
+        readonly property color red: "#FF6A55"         // неудача, заступ, DQ/DNF/DNS
+        readonly property color yellow: "#FFD400"      // ≤15 с — жёлтый флаг
+        readonly property color gold: "#F5C84C"
+        readonly property color card: "#1C1C1C"
+        readonly property color grey: "#5A5A5A"
+        readonly property color live: "#FF6A55"
+        readonly property string font: fOswald.status === FontLoader.Ready ? fOswald.font.family : "sans-serif"
+        // старые имена для Idle.qml
+        readonly property string display: font
+        readonly property string body: font
+        readonly property string mono: font
+        readonly property url flags: assetsUrl + "/flags/"
     }
 
     Rectangle { anchors.fill: parent; color: root.bg }
 
     Item {
         id: stage
-        width: root.baseW; height: root.baseH
-        scale: Math.min(root.width / root.baseW, root.height / root.baseH)
-        transformOrigin: Item.Center
+        width: 336 * th.u; height: 168 * th.u
         anchors.centerIn: parent
+        clip: true
 
         Loader {
-            id: content
             anchors.fill: parent
             sourceComponent: {
                 var m = root.view ? root.view.mode : "idle";
-                if (m === "field") return root.compact ? fieldCompact : fieldStandard;
-                if (m === "clock" || m === "start" || m === "results") return root.compact ? runCompact : runStandard;
+                if (m === "field") return field;
+                if (m === "clock" || m === "start" || m === "results" || m === "finish") return run;
                 return idle;
             }
-            opacity: 1
         }
     }
 
-    // Метка «нет связи» (ТЗ п. 7.5): последний кадр держится, таймеры скрыты
+    // «нет связи» (ТЗ п. 7.5): последний кадр держится, таймеры скрыты
     Rectangle {
         visible: root.view && root.view.connected === false && root.view.mode !== "idle"
-        anchors.top: parent.top; anchors.right: parent.right
-        anchors.margins: Math.max(4, parent.height * 0.02)
-        width: Math.max(6, parent.height * 0.025); height: width; radius: width / 2
+        anchors.top: stage.top; anchors.right: stage.right
+        anchors.margins: 3 * th.u
+        width: 6 * th.u; height: width; radius: width / 2
         color: th.live
     }
 
-    Component { id: fieldStandard; FieldStandard { view: root.view; theme: th } }
-    Component { id: fieldCompact; FieldCompact { view: root.view; theme: th } }
-    Component { id: runStandard; RunStandard { view: root.view; theme: th } }
-    Component { id: runCompact; RunCompact { view: root.view; theme: th } }
-    Component { id: idle; Idle { view: root.view; theme: th; compact: root.compact } }
+    Component { id: field; Field { view: root.view; theme: th } }
+    Component { id: run; Run { view: root.view; theme: th } }
+    Component { id: idle; Idle { view: root.view; theme: th; compact: true } }
 }

@@ -72,9 +72,11 @@ def test_finish_statuses_last_and_no_negative_clock(tmp_path):
                                     ("timer", "2026-12-06_finish_two_boards_timer.raw")], step)
     assert "clock" not in modes                              # «-7:47.6» не показывается
     v = m.view(now=10**10)
-    assert v["mode"] == "results" and v["eventName"] == "Бег 60 Девушки U18"
+    assert v["mode"] == "results" and v["eventName"] == "Бег 60 · Девушки U18"
     assert [(r["place"], r["bib"], r["status"]) for r in v["rows"]][0] == ("1", "217", "")
     assert [r["status"] for r in v["rows"]][-2:] == ["ДК", "ФС"]
+    assert [r["statusEn"] for r in v["rows"]][-2:] == ["DQ", "DQ"]
+    assert v["rows"][0]["flag"] == "Br" and v["rows"][0]["surname"] == "ОТСКОКОВА"
 
 
 def test_finish_clock_runs_then_stops_then_results(tmp_path):
@@ -94,10 +96,13 @@ def test_finish_clock_runs_then_stops_then_results(tmp_path):
     feed("timer", demo.finish_time("5.3"), 7.2)
     v = m.view(now=7.3)
     assert v["mode"] == "clock" and v["clockText"] == "5.3"
-    assert m.view(now=9.0)["mode"] == "start"                 # кадров нет > 1 с — часы встали
+    v = m.view(now=9.0)                                       # кадров нет > 1 с — часы встали
+    assert v["mode"] == "clock" and v["clockStopped"] and v["clockText"] == "5.3"   # время держится
     res = [dict(start[0], place=1, time="10.21")]
     feed("results", demo.finish_page("Results", "ОФИЦИАЛЬНЫЕ", "100 м", "+1.2", 1, 1, 1, res), 12.0)
     v = m.view(now=12.0)
+    assert v["mode"] == "finish" and v["rows"][0]["surname"] == "ПЕТРОВ"   # сначала победитель забега
+    v = m.view(now=19.0)
     assert v["mode"] == "results" and v["official"] and v["wind"] == "+1.2"
     assert v["rows"][0]["time"] == "10.21"
 
@@ -109,7 +114,7 @@ def test_championship_last_official(tmp_path):
     items = col.feed("results", (FIX / "chrb2026_finishlynx_results_stream.bin").read_bytes())
     m.apply({"type": "delta", "items": items}, now=1)
     v = m.view(now=1)
-    assert v["mode"] == "results" and v["official"] and v["eventName"] == "Бег 400 шт Мужчины"
+    assert v["mode"] == "results" and v["official"] and v["eventName"] == "Бег 400 шт · Мужчины"
     assert [r["time"] for r in v["rows"][:2]] == ["52.01", "56.00"]
 
 
@@ -123,3 +128,18 @@ def test_connection_lost_hides_running_clock(tmp_path):
     m.connected = False
     v = m.view(now=1.2)
     assert v["mode"] != "clock" and v["clockText"] == ""
+
+
+def test_names_and_flags():
+    from limit_arena.screen.model import flag_key, split_name
+    assert split_name("Дмитрий Карпук") == ("КАРПУК", "Д.")
+    assert split_name("Анна Мирончик-Иванова") == ("МИРОНЧИК-ИВАНОВА", "А.")
+    assert flag_key("Гродненская-г.Минск") == "Gr"           # первый регион
+    assert flag_key("г.Минск") == "Mi" and flag_key("Литва") == "LTU" and flag_key("") == ""
+
+
+def test_event_title():
+    from limit_arena.screen.model import event_title
+    assert event_title("Прыжок в высоту Мужчины") == "Прыжок в высоту · Мужчины"
+    assert event_title("Бег 60 Девушки U18") == "Бег 60 · Девушки U18"
+    assert event_title("100 м") == "100 м"

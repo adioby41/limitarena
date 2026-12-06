@@ -31,7 +31,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--monitor", default=None, help="номер монитора (1, 2…) или часть его имени")
     p.add_argument("--geometry", type=parse_geometry, default=None, help="X,Y,W,H для led/overlay")
     p.add_argument("--layout", choices=["auto", "standard", "compact"], default="auto")
-    p.add_argument("--background", default="#0C0D0E")
+    p.add_argument("--background", default="#000000")
     p.add_argument("--preview", dest="preview", action="store_true", default=None)
     p.add_argument("--no-preview", dest="preview", action="store_false")
     p.add_argument("--demo", choices=["field", "finish"], default=None,
