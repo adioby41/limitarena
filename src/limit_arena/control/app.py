@@ -82,6 +82,19 @@ class ControlBridge(QObject):
 
     recs = Property("QVariant", get_recs, notify=changed)
 
+    def get_profile(self):
+        return self.core.profile
+
+    def get_profiles(self):
+        return list(self.core.profile_list)
+
+    profile = Property(str, get_profile, notify=changed)
+    profiles = Property("QVariant", get_profiles, notify=changed)
+
+    @Slot(str)
+    def setProfile(self, name: str) -> None:
+        self.core.set_profile(name)
+
     @Slot(str, str, str)
     def recAction(self, rec_id: str, action: str, target: str) -> None:
         """action: show | queue | dismiss; target — экран или group:<имя>."""

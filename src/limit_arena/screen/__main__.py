@@ -96,7 +96,8 @@ def main(argv: list[str] | None = None) -> None:
               geometry=a.geometry, background=a.background, preview=a.preview, demo=a.demo,
               control_port=control_port, ident={"id": settings["id"], "name": name, "group": settings.get("group", "")},
               on_settings=save, cache_dir=home / "cache", schedule_items=settings.get("schedule"),
-              program=settings.get("program"))
+              program=settings.get("program"), profile=settings.get("profile", ""),
+              profiles=settings.get("profiles") or {})
     sys.exit(app.exec())
 
 

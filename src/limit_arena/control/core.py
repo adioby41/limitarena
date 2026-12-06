@@ -34,7 +34,14 @@ class _QuietHandler(SimpleHTTPRequestHandler):
 class ControlCore:
     def __init__(self, discovery_port: int = DISCOVERY_PORT, media_dir: Path | None = None,
                  media_port: int = MEDIA_PORT) -> None:
-        self.media_dir = Path(media_dir) if media_dir else Path.cwd() / "media"
+        self.media_root = Path(media_dir) if media_dir else Path.cwd() / "media"
+        self.media_dir = self.media_root
+        # мероприятия (профили): у каждого своя база в Сборщиках, свои логотипы и программы экранов
+        self.profiles_file: Path | None = None
+        self.profile = ""
+        self.profile_list: list[str] = []
+        self.profile_chosen = False
+        self._col_ws: dict[str, object] = {}
         self.media_port = media_port
         self.listener = Listener(discovery_port)
         self.screens: dict[str, dict] = {}        # addr -> состояние экрана
@@ -56,9 +63,10 @@ class ControlCore:
     def start_media_server(self) -> None:
         """Папка media/ Контроллера по HTTP — экраны скачивают из неё файлы к себе в cache/."""
         self.media_dir.mkdir(parents=True, exist_ok=True)
+        core = self
         try:
             srv = ThreadingHTTPServer(("0.0.0.0", self.media_port),
-                                      functools.partial(_QuietHandler, directory=str(self.media_dir)))
+                                      lambda *a, **k: _QuietHandler(*a, directory=str(core.media_dir), **k))
         except OSError as e:
             log.warning("media server: порт %d занят: %s", self.media_port, e)
             return
@@ -140,17 +148,21 @@ class ControlCore:
             try:
                 async with websockets.connect(url, open_timeout=3, max_size=8 * 1024 * 1024) as ws:
                     m.connected = True
+                    self._col_ws[url] = ws
                     async for raw in ws:
                         try:
                             msg = json.loads(raw)
                         except ValueError:
                             continue
                         m.apply(msg)
+                        if msg.get("type") == "snapshot":
+                            self._sync_profile_collector(url, ws, msg.get("profile", ""))
                         self._recommend(url, m, silent=msg.get("type") == "snapshot")
                         self.version += 1
             except (OSError, asyncio.TimeoutError, websockets.exceptions.WebSocketException) as e:
                 log.debug("collector %s: %s", url, e)
             m.connected = False
+            self._col_ws.pop(url, None)
             await asyncio.sleep(RECONNECT_SEC)
             if url not in {c["url"] for c in self.collectors()} | self.manual_collectors:
                 self.col_models.pop(url, None)
@@ -161,6 +173,8 @@ class ControlCore:
         """Снимок при подключении — это прошлое: запоминаем, но не предлагаем."""
         from .recommend import scan
         name = next((c["name"] for c in self.collectors() if c["url"] == url), "") or m.node or url
+        if silent:                                    # новый снимок (подключение, другое мероприятие)
+            self._rec_seen[url] = set()
         new = scan(url, name, m, self._rec_seen.setdefault(url, set()))
         if silent or not new:
             return
@@ -169,6 +183,76 @@ class ControlCore:
             r["at"] = now
             log.info("рекомендация: %s", r["text"])
         self.recs = (list(reversed(new)) + self.recs)[:60]
+
+    # ---------- мероприятия ----------
+    def load_profiles(self, path: Path) -> None:
+        self.profiles_file = path
+        try:
+            d = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            d = {}
+        self.profile_list = [str(x) for x in d.get("list") or []]
+        self.profile = str(d.get("current") or "")
+        self.profile_chosen = bool(d.get("chosen"))
+        self._apply_media_dir()
+
+    def _save_profiles(self) -> None:
+        if self.profiles_file:
+            try:
+                self.profiles_file.write_text(json.dumps({"current": self.profile, "list": self.profile_list,
+                                                          "chosen": self.profile_chosen}, ensure_ascii=False, indent=1),
+                                              encoding="utf-8")
+            except OSError:
+                log.warning("не удалось сохранить %s", self.profiles_file)
+
+    def _apply_media_dir(self) -> None:
+        from ..collector.app import Collector
+        slug = Collector.profile_slug(self.profile)
+        self.media_dir = self.media_root / slug if slug else self.media_root
+        self.media_dir.mkdir(parents=True, exist_ok=True)
+
+    def set_profile(self, name: str) -> None:
+        """Выбрать мероприятие: все Сборщики и экраны в сети переключаются на него."""
+        name = (name or "").strip()
+        self.profile, self.profile_chosen = name, True
+        if name and name not in self.profile_list:
+            self.profile_list.append(name)
+        self._save_profiles()
+        self._apply_media_dir()
+        self.recs = []
+        log.info("мероприятие: %s", name or "по дням")
+        for url, ws in list(self._col_ws.items()):
+            self._send_ws(ws, {"type": "profile", "name": name})
+        for addr in list(self._ws):
+            self.send(addr, {"cmd": "profile", "name": name})
+            self.prefetch(addr)
+        self.version += 1
+
+    def _send_ws(self, ws, msg: dict) -> None:
+        if self.loop is None:
+            return
+        async def go():
+            try:
+                await ws.send(json.dumps(msg, ensure_ascii=False))
+            except websockets.exceptions.WebSocketException:
+                pass
+        self.loop.call_soon_threadsafe(lambda: asyncio.ensure_future(go()))
+
+    def _sync_profile_collector(self, url: str, ws, profile: str) -> None:
+        """Сборщик на другом мероприятии: Контроллер ведущий, если мероприятие выбрано;
+        если ещё не выбирали — Контроллер сам берёт мероприятие первого Сборщика."""
+        if profile and profile not in self.profile_list:
+            self.profile_list.append(profile)
+            self._save_profiles()
+        if profile == self.profile:
+            return
+        if self.profile_chosen:
+            asyncio.ensure_future(ws.send(json.dumps({"type": "profile", "name": self.profile}, ensure_ascii=False)))
+        elif profile:
+            self.profile = profile
+            self._apply_media_dir()
+            self._save_profiles()
+            self.version += 1
 
     def dismiss(self, rec_id: str) -> None:
         self.recs = [r for r in self.recs if r["id"] != rec_id]
@@ -242,6 +326,8 @@ class ControlCore:
                 async with websockets.connect(url, open_timeout=3, max_size=4 * 1024 * 1024) as ws:
                     self._ws[addr] = ws
                     log.info("screen %s connected", addr)
+                    if self.profile_chosen:
+                        await ws.send(json.dumps({"cmd": "profile", "name": self.profile}, ensure_ascii=False))
                     self.prefetch(addr)
                     async for raw in ws:
                         try:

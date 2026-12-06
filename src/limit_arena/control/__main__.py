@@ -38,6 +38,7 @@ def main(argv: list[str] | None = None) -> None:
         app.setWindowIcon(QIcon(str(_ico)))
     app.setApplicationName("LIMIT Контроллер")
     core = ControlCore(media_dir=home / "media")
+    core.load_profiles(home / "profiles.json")
     core.start_media_server()
     for s in a.screen:
         core.add_manual(s)

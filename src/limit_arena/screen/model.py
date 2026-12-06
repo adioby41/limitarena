@@ -128,7 +128,8 @@ class ScreenModel:
     clock_started_at: float = 0.0          # первый кадр идущего времени после паузы
     message_at: float = 0.0
     _winner_seen: dict = field(default_factory=dict)
-    card_at: float = 0.0   # забег -> когда появился победитель
+    card_at: float = 0.0
+    profile: str = ""                      # мероприятие Сборщика   # забег -> когда появился победитель
     # команда Контроллера поверх live: winner / top3 / blank / text / logo (ТЗ п. 6.6, 6.10)
     override: dict | None = None
 
@@ -139,6 +140,7 @@ class ScreenModel:
         if t == "snapshot":
             self.kind = msg.get("kind", "")
             self.node = msg.get("node", "")
+            self.profile = msg.get("profile", "")
             self.data = msg.get("data") or {}
             self.data.setdefault("events", [])
             self.data.setdefault("attempts", [])

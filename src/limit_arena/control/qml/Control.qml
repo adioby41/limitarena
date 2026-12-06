@@ -213,6 +213,45 @@ Rectangle {
     }
 
 
+
+    // ---------- мероприятия ----------
+    Popup {
+        id: profNew
+        anchors.centerIn: Overlay.overlay
+        width: 520; modal: true; padding: 20
+        background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
+        ColumnLayout {
+            anchors.fill: parent; spacing: 12
+            Text { text: "НОВОЕ МЕРОПРИЯТИЕ"; color: root.ecru; font.family: root.head; font.pixelSize: 18 }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 13
+                   text: "Например «Чемпионат РБ 2026 · Минск». Одна база на все дни соревнований: забеги вчера, финал сегодня — общая таблица и состав финала видят всё. Свои логотипы, программы и расписания экранов. Прошлые мероприятия остаются в списке." }
+            Field { id: newProf; Layout.fillWidth: true; placeholderText: "Название мероприятия"; onAccepted: newOk.clicked() }
+            RowLayout {
+                Item { Layout.fillWidth: true }
+                Pill { label: "Отмена"; onClicked: profNew.close() }
+                Pill { id: newOk; label: "Создать и включить"; active: true
+                       onClicked: if (newProf.text.trim()) { control.setProfile(newProf.text.trim()); profNew.close() } }
+            }
+        }
+    }
+    Popup {
+        id: profAsk
+        property string name: ""
+        anchors.centerIn: Overlay.overlay
+        width: 520; modal: true; padding: 20
+        background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
+        ColumnLayout {
+            anchors.fill: parent; spacing: 12
+            Text { text: "ПЕРЕКЛЮЧИТЬ МЕРОПРИЯТИЕ?"; color: root.ecru; font.family: root.head; font.pixelSize: 18 }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.ecru; font.pixelSize: 14
+                   text: "«" + (profAsk.name || "По дням (без мероприятия)") + "» — все Сборщики и экраны в сети переключатся на него. Данные текущего мероприятия сохранятся, к нему можно вернуться." }
+            RowLayout {
+                Item { Layout.fillWidth: true }
+                Pill { label: "Отмена"; onClicked: profAsk.close() }
+                Pill { label: "Переключить"; active: true; onClicked: { control.setProfile(profAsk.name); profAsk.close() } }
+            }
+        }
+    }
     // ---------- программа экрана: основной экран + очередь; таблицы для большого экрана ----------
     ListModel { id: queueModel }      // строки: js (пункт JSON), title, sec
     Popup {
@@ -430,6 +469,18 @@ Rectangle {
             Image { source: logoUrl; Layout.preferredHeight: 40; Layout.preferredWidth: 80
                     fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true; visible: logoUrl !== "" }
             Text { text: "КОНТРОЛЛЕР"; color: root.ecru; font.family: root.head; font.pixelSize: 26 }
+            Item { width: 18 }
+            // мероприятие: своя база в Сборщиках, свои логотипы, программы и расписания экранов
+            Text { text: "Мероприятие:"; color: root.muted; font.pixelSize: 14 }
+            DarkCombo {
+                id: profBox
+                Layout.preferredWidth: 300
+                readonly property var opts: [""].concat((control && control.profiles) || [])
+                model: opts.map(function(p) { return p || "По дням (без мероприятия)" })
+                displayText: (control && control.profile) || "По дням (без мероприятия)"
+                onActivated: function(i) { if (opts[i] !== control.profile) { profAsk.name = opts[i]; profAsk.open() } }
+            }
+            Pill { label: "Новое…"; onClicked: { newProf.text = ""; profNew.open() } }
             Item { Layout.fillWidth: true }
             Text { color: root.muted; font.pixelSize: 14
                    text: "Экранов: " + root.screens.filter(function(s) { return s.online }).length + " из " + root.screens.length

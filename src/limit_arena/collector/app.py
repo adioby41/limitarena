@@ -69,9 +69,12 @@ class Collector:
         removed = cleanup_old([self.data_dir, self.raw_dir], cfg.keep_days)
         for f in removed:
             log.info("cleanup: removed %s", f)
-        self.store = Store(day_file(self.data_dir))
+        self.profile = self._load_profile()
+        self.store = Store(self._db_path(self.profile))
         state_cls = FinishState if cfg.kind == "finish" else FieldState
         self.state = state_cls(self.store, cfg.home / "event_types.json")
+        if self.profile:
+            log.info("мероприятие: %s (%s)", self.profile, self.store.path.name)
         names = ("results", "timer")
         self.channels = {n: Channel(n, LynxStreamParser(cfg.encoding), self._new_asm(n)) for n in names}
         self._timer_hint = False
@@ -79,6 +82,49 @@ class Collector:
         self.seq = 0
         self.started = time.time()
         self._raw: dict[str, RawWriter] = {}
+
+    # ---------- мероприятия (профили) ----------
+    @staticmethod
+    def profile_slug(name: str) -> str:
+        """Имя файла базы мероприятия: буквы, цифры, пробел, . _ - (остальное — _)."""
+        keep = "".join(c if (c.isalnum() or c in " ._-") else "_" for c in (name or "").strip())
+        return keep.strip(" .")[:80]
+
+    def _db_path(self, profile: str) -> Path:
+        """Мероприятие — одна база на все его дни: data/profiles/<имя>.sqlite.
+        Без мероприятия — как раньше, база на день: data/ГГГГ-ММ-ДД.sqlite."""
+        slug = self.profile_slug(profile)
+        if not slug:
+            return day_file(self.data_dir)
+        d = self.data_dir / "profiles"
+        d.mkdir(parents=True, exist_ok=True)
+        return d / f"{slug}.sqlite"
+
+    def _load_profile(self) -> str:
+        try:
+            return json.loads((self.cfg.home / "profile.json").read_text(encoding="utf-8")).get("name", "")
+        except (OSError, ValueError):
+            return ""
+
+    def set_profile(self, name: str) -> bool:
+        """Переключить Сборщик на другое мероприятие: своя база, экраны получают её снимок."""
+        name = (name or "").strip()
+        if name == self.profile and self.store.path == self._db_path(name):
+            return False
+        self.store.close()
+        self.profile = name
+        self.store = Store(self._db_path(name))
+        state_cls = FinishState if self.cfg.kind == "finish" else FieldState
+        self.state = state_cls(self.store, self.cfg.home / "event_types.json")
+        try:
+            (self.cfg.home / "profile.json").write_text(json.dumps({"name": name}, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            log.warning("не удалось сохранить profile.json")
+        log.info("мероприятие: %s (%s)", name or "по дням", self.store.path.name)
+        msg = self.snapshot_msg()
+        for ws in list(self.clients):
+            asyncio.ensure_future(self._send(ws, msg))
+        return True
 
     # ---------- приём ----------
     def feed(self, channel: str, data: bytes, record: bool = True) -> list[dict]:
@@ -115,7 +161,7 @@ class Collector:
 
     # ---------- раздача ----------
     def snapshot_msg(self) -> str:
-        return json.dumps({"type": "snapshot", "node": self.cfg.node, "kind": self.cfg.kind,
+        return json.dumps({"type": "snapshot", "node": self.cfg.node, "kind": self.cfg.kind, "profile": self.profile,
                            "seq": self.seq, "data": self.state.snapshot()}, ensure_ascii=False)
 
     def _broadcast(self, deltas: list[dict]) -> None:
@@ -141,6 +187,9 @@ class Collector:
                     continue
                 if msg.get("type") == "snapshot":
                     await ws.send(self.snapshot_msg())
+                elif msg.get("type") == "profile":           # команда Контроллера: другое мероприятие
+                    if not self.set_profile(str(msg.get("name") or "")):
+                        await ws.send(self.snapshot_msg())
                 elif msg.get("type") == "status":
                     await ws.send(json.dumps({"type": "status", **self.status()}, ensure_ascii=False))
         finally:
@@ -270,7 +319,8 @@ class Collector:
             from ..net.discovery import announce_forever
             tasks.append(announce_forever(lambda: {
                 "role": "collector", "id": f"{self.cfg.node}:{self.cfg.ws_port}", "name": self.cfg.node,
-                "kind": self.cfg.kind, "port": self.cfg.ws_port, "screens": len(self.clients)}))
+                "kind": self.cfg.kind, "port": self.cfg.ws_port, "screens": len(self.clients),
+                "profile": self.profile}))
         if replay:
             tasks.append(self.replay(replay, speed, loop))
         elif demo:

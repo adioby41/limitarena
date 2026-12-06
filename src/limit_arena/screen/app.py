@@ -32,7 +32,11 @@ class ScreenApp:
                  monitor: str | None, geometry: tuple[int, int, int, int] | None,
                  background: str, preview: bool | None, demo: str | None,
                  control_port: int | None = None, ident=None, on_settings=None,
-                 cache_dir=None, schedule_items=None, program=None) -> None:
+                 cache_dir=None, schedule_items=None, program=None,
+                 profile: str = "", profiles: dict | None = None) -> None:
+        # мероприятие: у каждого свои программа и расписание экрана (хранятся в настройках экрана)
+        self.profile = profile or ""
+        self.profiles: dict = dict(profiles or {})
         self.app = app
         self.ident = ident or {}                    # {"id", "name", "group"} — для Контроллера
         self.on_settings = on_settings or (lambda **kw: None)
@@ -57,7 +61,7 @@ class ScreenApp:
                                                     "name": self.ident.get("name", ""),
                                                     "group": self.ident.get("group", ""),
                                                     "mode": self.mode, "schedule": self.schedule,
-                                                    "layout": self.layout})
+                                                    "layout": self.layout, "profile": self.profile})
         for it in self.program.queue + [self.program.main]:
             if it.get("src"):
                 self._model_for(it["src"])
@@ -249,6 +253,23 @@ class ScreenApp:
             log.info("controller: show %s", w)
             self.program.pin = None
             self.model.command(w, str(msg.get("text") or ""), now=time.time())
+        elif cmd == "profile":
+            new = str(msg.get("name") or "")
+            if new != self.profile:
+                self.profiles[self.profile] = {"program": {"main": self.program.main, "queue": self.program.queue,
+                                                           "loop": self.program.loop}, "schedule": self.schedule}
+                saved = self.profiles.get(new) or {}
+                prog = saved.get("program") or {}
+                self.program.set(prog.get("main") or {"what": "live"}, prog.get("queue") or [], prog.get("loop", False))
+                self.program.pin = None
+                self.schedule = self._sch.clean(saved.get("schedule") or [])
+                self._sch_done = f"{time.strftime('%Y-%m-%d')} {time.strftime('%H:%M')}"
+                self._sch_pending = None
+                self.profile = new
+                self.on_settings(profile=new, profiles=self.profiles, schedule=self.schedule,
+                                 program={"main": self.program.main, "queue": self.program.queue,
+                                          "loop": self.program.loop})
+                log.info("мероприятие: %s", new or "по дням")
         elif cmd == "program":
             self.program.set(msg.get("main"), msg.get("queue"), msg.get("loop"))
             for it in self.program.queue + [self.program.main]:
