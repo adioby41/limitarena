@@ -36,3 +36,48 @@ def test_limit_script_sends_time_of_day_as_D():
     p, a = LynxStreamParser(), FinishLynxAssembler()
     frame = ("\x01D\x02" + f"{'13:05:44':>15}" + "\x03\x04").encode("utf-16le")
     assert isinstance(a.push(p.feed(frame))[0], TimeOfDay)
+
+
+CHRB = Path(__file__).parent / "fixtures" / "lynx" / "chrb2026_finishlynx_results_stream.bin"
+BOARD = Path(__file__).parent / "fixtures" / "lynx" / "chrb2026_finishlynx_board_tables.bin"
+
+
+def feed_bin(tmp_path, path, chunk=None):
+    c = Collector(Config(home=tmp_path, kind="finish", raw=False))
+    data = path.read_bytes()
+    step = chunk or len(data)
+    deltas = []
+    for i in range(0, len(data), step):
+        deltas += c.feed("results", data[i:i + step])
+    return c, deltas
+
+
+def test_championship_stream_russian_finishlynx(tmp_path):
+    """Запись ЧРБ 2026 (портал): русская версия FinishLynx через ResulTV.lss."""
+    c, deltas = feed_bin(tmp_path, CHRB)
+    heats = [d for d in deltas if d["type"] == "heat"]
+    assert len(heats) == 26
+    first = heats[0]
+    assert first["kind"] == "start" and first["name"] == "Бег 60 Женщины" and len(first["lines"]) == 8
+    assert first["lines"][0]["name"] == "Евгения Кисель" and first["wind"] == ""   # ВЕТЕР НЕ ИЗМЕРЯЛСЯ
+    off = [h for h in heats if h["official"]]
+    assert off and all(h["wind_raw"] for h in off)
+    assert {h["wind"] for h in heats} <= {"", "+0.6"}
+    last = heats[-1]
+    assert last["official"] and last["name"] == "Бег 400 шт Мужчины"
+    assert [l["time"] for l in last["lines"][:3]] == ["52.01", "56.00", "56.441"]
+
+
+def test_championship_stream_one_byte_slicing(tmp_path):
+    _, whole = feed_bin(tmp_path / "a", CHRB)
+    _, sliced = feed_bin(tmp_path / "b", CHRB, chunk=1)
+    strip = lambda ds: [d for d in ds if d["type"] == "heat"]
+    assert strip(whole) == strip(sliced)
+
+
+def test_board_tables_clear_and_results(tmp_path):
+    c, deltas = feed_bin(tmp_path, BOARD)
+    assert deltas[0]["type"] in ("command", "clear")
+    assert any(d["type"] == "clear" for d in deltas)               # 000-0-00
+    res = [d for d in deltas if d["type"] == "heat" and d["kind"] == "results"]
+    assert res and res[0]["wind"] in ("", "+1.2")

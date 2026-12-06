@@ -43,7 +43,16 @@ class HeatHeader:
 
     @property
     def is_official(self) -> bool:
-        return self.official.strip().upper().startswith("OFFICIAL")
+        """Английская версия: OFFICIAL / UNOFFICIAL; русская (запись ЧРБ 2026):
+        ОФИЦИАЛЬНЫЕ / ПРЕДВАРИТЕЛЬНЫЕ."""
+        o = self.official.strip().upper()
+        return o.startswith("OFFICIAL") or o.startswith("ОФИЦИАЛЬН")
+
+    @property
+    def wind_value(self) -> str:
+        """'+0.6 м/с' -> '+0.6'; 'ВЕТЕР НЕ ИЗМЕРЯЛСЯ', 'NWI', пусто -> ''."""
+        m = re.search(r"[+\-−]?\d+[.,]\d+", self.wind or "")
+        return m.group(0).replace(",", ".").replace("−", "-") if m else ""
 
     @property
     def key(self) -> tuple[str, str, str]:

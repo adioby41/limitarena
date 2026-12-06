@@ -59,11 +59,11 @@ class FinishState:
         lines = [asdict(l) for l in page.lines]
         with self.store.transaction():
             self.store.upsert_event(h.key, h.event_name, "run", h.is_official)
-            self.store.upsert_heat(h.key, page.kind, h.event_name, h.wind, h.is_official,
+            self.store.upsert_heat(h.key, page.kind, h.event_name, h.wind_value, h.is_official,
                                    h.start_type, json.dumps(lines, ensure_ascii=False))
         self.current = {"key": list(h.key), "kind": page.kind}
         return [{"type": "heat", "kind": page.kind, "key": list(h.key), "name": h.event_name,
-                 "wind": h.wind, "official": h.is_official, "start_type": h.start_type,
+                 "wind": h.wind_value, "wind_raw": h.wind, "official": h.is_official, "start_type": h.start_type,
                  "participants": h.participants, "lines": lines}]
 
     def snapshot(self) -> dict:
