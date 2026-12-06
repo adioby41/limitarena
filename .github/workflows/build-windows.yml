@@ -42,7 +42,7 @@ jobs:
           --paths src packaging/collector_entry.py
       - name: Build LimitScreen
         run: >
-          pyinstaller --noconfirm --clean --onedir --name LimitScreen --icon packaging/icons/screen.ico
+          pyinstaller --noconfirm --clean --onedir --name LimitScreen --windowed --icon packaging/icons/screen.ico
           --paths src
           --add-data "src/limit_arena/screen/qml;limit_arena/screen/qml"
           --add-data "src/limit_arena/screen/assets;limit_arena/screen/assets"
@@ -50,7 +50,7 @@ jobs:
           packaging/screen_entry.py
       - name: Build LimitControl
         run: >
-          pyinstaller --noconfirm --clean --onedir --name LimitControl --icon packaging/icons/control.ico
+          pyinstaller --noconfirm --clean --onedir --name LimitControl --windowed --icon packaging/icons/control.ico
           --paths src
           --add-data "src/limit_arena/control/qml;limit_arena/control/qml"
           --add-data "src/limit_arena/control/mobile.html;limit_arena/control"

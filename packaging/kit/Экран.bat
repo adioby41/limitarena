@@ -5,5 +5,5 @@ echo LIMIT Арена - Экран. Картинка выводится на 2-�
 echo на основном мониторе - окно предпросмотра.
 set IP=
 set /p IP=Сборщик: IP или IP:порт (Enter - последний выбранный или этот компьютер): 
-if "%IP%"=="" (LimitScreen.exe --mode full) else (LimitScreen.exe --collector %IP% --mode full)
-pause
+if "%IP%"=="" (start "" LimitScreen.exe --mode full) else (start "" LimitScreen.exe --collector %IP% --mode full)
+exit

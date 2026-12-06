@@ -6,5 +6,5 @@ echo состав финала, итоги технических видов, о
 echo Сборщик - фотофиниш (сектора для итогов подключаются сами из очереди).
 set IP=
 set /p IP=Сборщик фотофиниша: IP или IP:порт (Enter - последний выбранный или этот компьютер): 
-if "%IP%"=="" (LimitScreen.exe --mode full --layout big --home big) else (LimitScreen.exe --collector %IP% --mode full --layout big --home big)
-pause
+if "%IP%"=="" (start "" LimitScreen.exe --mode full --layout big --home big) else (start "" LimitScreen.exe --collector %IP% --mode full --layout big --home big)
+exit

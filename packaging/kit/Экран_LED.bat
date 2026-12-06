@@ -6,5 +6,5 @@ echo Пример для LED 336x168 справа от основного мон
 set IP=
 set /p IP=Сборщик: IP или IP:порт (Enter - последний выбранный или этот компьютер): 
 set /p GEOM=X,Y,W,H: 
-if "%IP%"=="" (LimitScreen.exe --mode led --geometry %GEOM%) else (LimitScreen.exe --collector %IP% --mode led --geometry %GEOM%)
-pause
+if "%IP%"=="" (start "" LimitScreen.exe --mode led --geometry %GEOM%) else (start "" LimitScreen.exe --collector %IP% --mode led --geometry %GEOM%)
+exit
