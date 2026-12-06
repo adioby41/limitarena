@@ -10,9 +10,15 @@
 
 Перед заголовком ResulTV.lss шлёт Command=LayoutDraw;Name=Starts (стартовый
 протокол) или Name=Results (результаты). Весь забег приходит одним кадром 'R'.
-Кадр 'T' — время (бегущее, остановленное, время суток), 'M' — сообщение.
+Кадр 'T' — время забега (бегущее, остановленное), 'M' — сообщение.
+Время суток: в limit_arena_finish.lss — отдельный кадр 'D'; в исходном
+ResulTV.lss оно идёт тем же 'T' и узнаётся по формату "ч:мм:сс" без долей
+(сверено с записью FinishLynx 06.12.2026: "1:05:44", раз в секунду).
 """
+
 from __future__ import annotations
+
+import re
 
 from dataclasses import dataclass, field
 
@@ -80,6 +86,14 @@ class RunTime:
 
 
 @dataclass
+class TimeOfDay:
+    text: str
+
+
+_TOD = re.compile(r"^\d{1,2}:\d{2}:\d{2}$")
+
+
+@dataclass
 class Message:
     lines: list[str]
 
@@ -114,8 +128,11 @@ class FinishLynxAssembler:
                 lines = [RunLine(*rest[i:i + LINE_FIELDS])
                          for i in range(0, len(rest) - LINE_FIELDS + 1, LINE_FIELDS)]
                 out.append(HeatPage(self._layout, HeatHeader(*head), lines))
+            elif ev.kind == "D":
+                out.append(TimeOfDay(_clean(ev.fields[0]) if ev.fields else ""))
             elif ev.kind == "T":
-                out.append(RunTime(_clean(ev.fields[0]) if ev.fields else ""))
+                text = _clean(ev.fields[0]) if ev.fields else ""
+                out.append(TimeOfDay(text) if _TOD.match(text) else RunTime(text))
             elif ev.kind == "M":
                 out.append(Message([_clean(x) for x in ev.fields if _clean(x)]))
         return out

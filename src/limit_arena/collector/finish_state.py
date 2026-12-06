@@ -11,7 +11,7 @@ import json
 import time
 from dataclasses import asdict
 
-from ..lynx.finishlynx import HeatPage, Message, RunTime
+from ..lynx.finishlynx import HeatPage, Message, RunTime, TimeOfDay
 from ..lynx.stream import Command
 from .store import Store
 
@@ -24,8 +24,13 @@ class FinishState:
         self.timer_stopped = False
         self.timer_at = 0.0
         self.message: list[str] = []
+        self.time_of_day: str = ""
 
     def apply(self, item) -> list[dict]:
+        if isinstance(item, TimeOfDay):
+            changed = item.text != self.time_of_day
+            self.time_of_day = item.text
+            return [{"type": "time_of_day", "text": item.text}] if changed else []
         if isinstance(item, RunTime):
             changed = item.text != self.timer or self.timer_stopped
             self.timer, self.timer_at, self.timer_stopped = item.text, time.time(), False
@@ -64,5 +69,6 @@ class FinishState:
     def snapshot(self) -> dict:
         snap = self.store.snapshot()
         snap.update(current=self.current, timer=self.timer,
-                    timer_stopped=self.timer_stopped, message=self.message)
+                    timer_stopped=self.timer_stopped, message=self.message,
+                    time_of_day=self.time_of_day)
         return snap
