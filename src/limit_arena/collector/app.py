@@ -47,6 +47,7 @@ class Config:
     keep_days: int | None = 14
     reconnect: float = 3.0
     raw: bool = True
+    announce: bool = True              # объявлять себя в сети для Контроллера (UDP)
 
 
 @dataclass
@@ -265,6 +266,11 @@ class Collector:
         server = await websockets.serve(self._ws_handler, self.cfg.ws_host, self.cfg.ws_port)
         log.info("WebSocket on %s:%d", self.cfg.ws_host, self.cfg.ws_port)
         tasks = [self.watch()]
+        if self.cfg.announce:
+            from ..net.discovery import announce_forever
+            tasks.append(announce_forever(lambda: {
+                "role": "collector", "id": f"{self.cfg.node}:{self.cfg.ws_port}", "name": self.cfg.node,
+                "kind": self.cfg.kind, "port": self.cfg.ws_port, "screens": len(self.clients)}))
         if replay:
             tasks.append(self.replay(replay, speed, loop))
         elif demo:

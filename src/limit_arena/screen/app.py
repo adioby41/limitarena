@@ -30,14 +30,20 @@ log = logging.getLogger("screen")
 class ScreenApp:
     def __init__(self, app: QGuiApplication, *, url: str, mode: str, layout: str,
                  monitor: str | None, geometry: tuple[int, int, int, int] | None,
-                 background: str, preview: bool | None, demo: str | None) -> None:
+                 background: str, preview: bool | None, demo: str | None,
+                 control_port: int | None = None, ident=None, on_settings=None) -> None:
         self.app = app
+        self.ident = ident or {}                    # {"id", "name"} — для Контроллера
+        self.on_settings = on_settings or (lambda **kw: None)
         self.mode = mode
         self.monitor = monitor
         self.geometry = geometry
         self.model = ScreenModel()
         self.sv = ScreenView()
-        self.client = CollectorClient(url, demo=demo)
+        self.client = CollectorClient(url, demo=demo, control_port=control_port,
+                                      info=lambda: {"id": self.ident.get("id", ""),
+                                                    "name": self.ident.get("name", ""),
+                                                    "mode": self.mode})
         self.screen_id: str | None = None
         self._full_once = False
 
@@ -137,13 +143,31 @@ class ScreenApp:
                 break
             if msg.get("type") == "_connected":
                 self.model.connected = msg["value"]
+            elif msg.get("type") == "_control":
+                self._control(msg)
             else:
                 self.model.apply(msg)
             changed = True
         view = self.model.view(now=time.time())       # часы «встают» по таймауту и без новых кадров
+        # Контроллеру — что показано сейчас (тот же кадр рисуется у него в предпросмотре)
+        self.client.status = {"view": view, "connected": self.model.connected, "node": self.model.node,
+                              "kind": self.model.kind, "override": (self.model.override or {}).get("widget", "")}
         if view.get("mode") != self.sv.get_data().get("mode"):
             log.info("screen shows: %s", view.get("mode"))
         self.sv.set_data(view)
         if self.pv is not None and changed:
             state = "на связи" if self.model.connected else "нет связи со Сборщиком"
             self.pv.setTitle(f"LIMIT Экран — предпросмотр · {self.model.node or '—'} · {state}")
+
+    # ---------- команды Контроллера ----------
+    def _control(self, msg: dict) -> None:
+        cmd = msg.get("cmd")
+        if cmd == "show":
+            w = str(msg.get("widget") or "live")
+            log.info("controller: show %s", w)
+            self.model.command(w, str(msg.get("text") or ""), now=time.time())
+        elif cmd == "name" and msg.get("name"):
+            self.ident["name"] = str(msg["name"])[:40]
+            self.on_settings(name=self.ident["name"])
+        elif cmd == "collector":
+            self.on_settings(collector=msg.get("url"))

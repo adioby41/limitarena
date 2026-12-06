@@ -42,6 +42,13 @@ VIEWS = [
     {"mode": "results", "eventName": "Бег 60", "heatLabel": "Забег 2", "official": True,
      "wind": "+0.6", "windOver": False, "clockText": "", "message": "Награждение", "connected": False,
      "rows": ROWS},
+    {"mode": "winner", "eventName": "Прыжок в длину · Женщины", "surname": "СУЧКОВА", "initial": "С.",
+     "flag": "Gr", "flagLabel": "ГРО", "result": "6.84", "connected": True},
+    {"mode": "top3", "eventName": "Бег 60 · Девушки U18", "connected": True,
+     "rows": [{"place": "1", "surname": "ОТСКОКОВА", "result": "7.41"}, {"place": "2", "surname": "МИРОНЧИК-ИВАНОВА", "result": "7.58"},
+              {"place": "3", "surname": "ШАГОВА", "result": "7.63"}]},
+    {"mode": "text", "text": "Награждение через 10 минут", "connected": True},
+    {"mode": "blank", "connected": True},
     {"mode": "clock", "eventName": "100 м", "heatLabel": "Забег 1", "clockText": "7.6", "rows": [],
      "official": False, "wind": "", "windOver": False, "message": "", "connected": True},
 ]

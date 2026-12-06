@@ -1,0 +1,48 @@
+"""Запуск: python -m limit_arena.control  (в сборке — LimitControl.exe)."""
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+
+def home_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path.cwd()
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(prog="LimitControl")
+    p.add_argument("--screen", action="append", default=[], help="добавить экран вручную: IP или IP:порт")
+    p.add_argument("--home", type=Path, default=None)
+    a = p.parse_args(argv)
+    home = a.home or home_dir()
+    (home / "logs").mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                        handlers=[RotatingFileHandler(home / "logs" / "control.log", maxBytes=5_000_000,
+                                                      backupCount=3, encoding="utf-8"),
+                                  logging.StreamHandler()])
+    os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+    from PySide6.QtGui import QGuiApplication
+    from .app import ControlBridge, make_window
+    from .core import ControlCore
+
+    app = QGuiApplication(sys.argv[:1])
+    app.setApplicationName("LIMIT Контроллер")
+    core = ControlCore()
+    for s in a.screen:
+        core.add_manual(s)
+    core.start_thread()
+    bridge = ControlBridge(core)
+    win = make_window(bridge)
+    win.show()
+    logging.getLogger("control").info("controller started")
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()

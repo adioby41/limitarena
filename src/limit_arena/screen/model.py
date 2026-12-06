@@ -112,6 +112,8 @@ class ScreenModel:
     heat_at: float = 0.0                   # когда пришёл последний забег
     clock_started_at: float = 0.0          # первый кадр идущего времени после паузы
     message_at: float = 0.0
+    # команда Контроллера поверх live: winner / top3 / blank / text / logo (ТЗ п. 6.6, 6.10)
+    override: dict | None = None
 
     # ---------- приём ----------
     def apply(self, msg: dict, now: float | None = None) -> None:
@@ -126,6 +128,11 @@ class ScreenModel:
             self.data.setdefault("vertical", [])
             self.data.setdefault("athletes", [])
             self.data.setdefault("heats", [])
+            self.data["roster"] = {}
+            for a in self.data["athletes"]:
+                self._roster_put(a.get("event_no"), a.get("round"), a.get("bib"),
+                                 a.get("name"), a.get("team"), a.get("place"), a.get("best"))
+            self.data.setdefault("standings", {})
             self.heat_at = now if self.data.get("current") else 0.0
         elif t == "delta":
             for item in msg.get("items", []):
@@ -136,6 +143,14 @@ class ScreenModel:
         t = it.get("type")
         if t == "card":
             d["card"] = it
+        elif t == "current":
+            k = it.get("key") or ["", "", ""]
+            self._roster_put(k[0], k[1], it.get("bib"), it.get("name"), it.get("team"), it.get("place"), None)
+        elif t == "standings":
+            k = it.get("key") or ["", "", ""]
+            d.setdefault("standings", {})[f"{k[0]}|{k[1]}"] = it.get("rows") or []
+            for r in it.get("rows") or []:
+                self._roster_put(k[0], k[1], r.get("bib"), r.get("name"), r.get("team"), r.get("place"), r.get("best"))
         elif t == "timer":
             prev = d.get("timer") or {}
             if self.kind == "finish":
@@ -179,11 +194,124 @@ class ScreenModel:
         elif t == "time_of_day":
             d["time_of_day"] = it.get("text", "")
 
+    def _roster_put(self, ev, rd, bib, name, team, place, best) -> None:
+        if not bib:
+            return
+        ros = self.data.setdefault("roster", {}).setdefault(f"{ev}|{rd}", {})
+        cur = ros.get(str(bib), {})
+        ros[str(bib)] = {"bib": str(bib), "name": name or cur.get("name", ""), "team": team or cur.get("team", ""),
+                         "place": str(place) if place not in (None, "") else cur.get("place", ""),
+                         "best": best or cur.get("best", "")}
+
+    # ---------- команды Контроллера ----------
+    OVERRIDES = ("winner", "top3", "blank", "text", "logo")
+
+    def command(self, widget: str, text: str = "", now: float | None = None) -> None:
+        """widget: winner | top3 | blank | text | logo | live (снять команду, вернуть live)."""
+        now = time.time() if now is None else now
+        if widget not in self.OVERRIDES:
+            self.override = None
+            return
+        card = self.data.get("card") or {}
+        cur = self.data.get("current") or {}
+        self.override = {"widget": widget, "text": text, "since": now,
+                         "key": list(card.get("key") or []) if self.kind == "field" else list(cur.get("key") or [])}
+
+    def _override_expired(self, now: float) -> bool:
+        """Итоги, включённые вручную, сами снимаются со стартом следующего забега / вызовом
+        следующего вида (ТЗ п. 6.10). Текст, логотип и «пусто» держатся до команды «live»."""
+        o = self.override
+        if not o or o["widget"] not in ("winner", "top3"):
+            return False
+        if self.kind == "finish":
+            if self.clock_started_at > o["since"]:
+                return True
+            cur = self.data.get("current") or {}
+            return self.heat_at > o["since"] and cur.get("kind") == "start" and list(cur.get("key") or []) != o["key"]
+        card = self.data.get("card") or {}
+        return bool(o["key"]) and bool(card.get("key")) and list(card["key"])[:2] != o["key"][:2]
+
+    def podium(self) -> tuple[str, list[dict]]:
+        """(название вида, призёры по местам) для итоговых карточек."""
+        d = self.data
+        if self.kind == "finish":
+            cur = d.get("current") or {}
+            k = cur.get("key")
+            heat = next((h for h in d.get("heats", []) if k and [h["event_no"], h["round"], h["heat"]] == k
+                         and h["kind"] == "results"), None)
+            if not heat:
+                heat = next((h for h in reversed(d.get("heats", [])) if h["kind"] == "results"), None)
+            if not heat:
+                return "", []
+            rows = [r for r in self._rows(heat) if r["place"].isdigit() and int(r["place"]) <= 3]
+            return event_title(heat["name"]), [{"place": r["place"], "surname": r["surname"], "initial": r["initial"],
+                                                "flag": r["flag"], "flagLabel": r["flagLabel"], "result": r["time"]}
+                                               for r in rows]
+        card = d.get("card") or {}
+        key = card.get("key") or (d.get("events")[-1:] and [d["events"][-1]["event_no"], d["events"][-1]["round"], ""]) or None
+        if not key:
+            return "", []
+        ev = next((e for e in d.get("events", []) if [e["event_no"], e["round"]] == list(key)[:2]), {})
+        vertical = ev.get("subtype") == "jump_v"
+        ros = d.get("roster", {}).get(f"{key[0]}|{key[1]}", {})
+        out = []
+        for bib, a in ros.items():
+            best = a.get("best") or ""
+            if vertical:
+                cleared = [v["height"] for v in d.get("vertical", []) if v["event_no"] == key[0]
+                           and v["round"] == key[1] and v["bib"] == bib and "O" in (v["marks"] or "")]
+                if cleared:
+                    best = max(cleared, key=lambda h: _float(h) or 0)
+            else:
+                marks = [a2["mark"] for a2 in d.get("attempts", []) if a2["event_no"] == key[0]
+                         and a2["round"] == key[1] and a2["bib"] == bib and mark_value(a2["mark"])]
+                if marks:
+                    best = max(marks, key=lambda m: mark_value(m) or 0)
+            out.append({**a, "best": best})
+        if out and not any(str(a["place"]).isdigit() for a in out):      # мест нет — по лучшему результату
+            out.sort(key=lambda a: -(_float(a["best"]) or 0))
+            for i, a in enumerate(out):
+                a["place"] = str(i + 1) if _float(a["best"]) else ""
+        prize = sorted((a for a in out if str(a["place"]).isdigit() and int(a["place"]) <= 3 and a["best"]),
+                       key=lambda a: int(a["place"]))
+        rows = []
+        for a in prize:
+            sur, ini = split_name(a["name"])
+            fk = flag_key(a["team"])
+            rows.append({"place": str(a["place"]), "surname": sur, "initial": ini, "flag": fk,
+                         "flagLabel": FLAG_LABELS.get(fk, fk), "result": a["best"]})
+        return event_title(ev.get("name", "")), rows
+
+    def _override_view(self, base: dict, now: float) -> dict | None:
+        o = self.override
+        if not o:
+            return None
+        if self._override_expired(now):
+            self.override = None
+            return None
+        w = o["widget"]
+        if w in ("winner", "top3"):
+            name, rows = self.podium()
+            if not rows:
+                return {**base, "mode": "idle", "override": w}      # итогов ещё нет — логотип
+            if w == "winner":
+                first = rows[0]
+                return {**base, "mode": "winner", "eventName": name, "override": w, **first}
+            return {**base, "mode": "top3", "eventName": name, "rows": rows[:3], "override": w}
+        if w == "text":
+            return {**base, "mode": "text", "text": o.get("text", ""), "override": w}
+        if w == "blank":
+            return {**base, "mode": "blank", "override": w}
+        return {**base, "mode": "idle", "timeOfDay": "", "override": w}           # logo
+
     # ---------- что рисовать ----------
     def view(self, now: float | None = None) -> dict:
         now = time.time() if now is None else now
         base = {"kind": self.kind, "node": self.node, "connected": self.connected,
                 "timeOfDay": self.data.get("time_of_day", "")}
+        ov = self._override_view(base, now)
+        if ov is not None:
+            return ov
         if self.kind == "field":
             v = {**base, **self._field_view()}
         elif self.kind == "finish":

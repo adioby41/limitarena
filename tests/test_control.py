@@ -1,0 +1,80 @@
+"""Контроллер ↔ Экран: автопоиск, состояние экрана, команды (без Qt, по настоящей сети 127.0.0.1)."""
+import asyncio
+import socket
+import time
+
+from limit_arena.control.core import ControlCore
+from limit_arena.net import discovery
+from limit_arena.screen.client import CollectorClient
+
+
+def free_udp_port() -> int:
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def wait(cond, timeout=8.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_discovery_roundtrip():
+    port = free_udp_port()
+
+    async def go():
+        lst = discovery.Listener(port)
+        await lst.start()
+        task = asyncio.ensure_future(discovery.announce_forever(
+            lambda: {"role": "collector", "id": "Сектор 1:8101", "name": "Сектор 1", "kind": "field", "port": 8101},
+            port=port, targets=("127.0.0.1",), every=0.1))
+        for _ in range(50):
+            await asyncio.sleep(0.05)
+            if lst.alive("collector"):
+                break
+        task.cancel()
+        lst.close()
+        return lst.alive("collector")
+
+    found = asyncio.run(go())
+    assert found and found[0]["name"] == "Сектор 1" and found[0]["port"] == 8101 and found[0]["ip"] == "127.0.0.1"
+    assert discovery.decode(b"garbage", ("1.2.3.4", 1)) is None
+
+
+def test_controller_drives_screen():
+    disc = free_udp_port()
+    scr = CollectorClient("ws://127.0.0.1:9", control_port=0, discovery_port=disc,
+                          info=lambda: {"id": "s1", "name": "Табло сектор 1", "mode": "led"})
+    scr.status = {"view": {"mode": "field", "surname": "СУЧКОВА"}, "connected": False}
+    scr.start()
+    assert wait(lambda: scr.control_port not in (0, None))
+
+    core = ControlCore(discovery_port=disc)
+    core.start_thread()
+    addr = core.add_manual(f"127.0.0.1:{scr.control_port}")
+    assert wait(lambda: core.screens.get(addr, {}).get("online"))
+    st = core.screens[addr]
+    assert st["name"] == "Табло сектор 1" and st["view"]["surname"] == "СУЧКОВА"
+
+    def control_msgs():
+        out = []
+        while not scr.inbox.empty():
+            m = scr.inbox.get_nowait()
+            if m.get("type") == "_control":
+                out.append(m)
+        return out
+
+    core.show(addr, "winner")
+    got = []
+    assert wait(lambda: got.extend(control_msgs()) or any(m.get("widget") == "winner" for m in got))
+    core.set_collector(addr, "ws://127.0.0.1:8101")
+    assert wait(lambda: scr.url == "ws://127.0.0.1:8101")
+    scr.status = {"view": {"mode": "winner"}, "connected": True}
+    assert wait(lambda: core.screens[addr].get("view", {}).get("mode") == "winner")
+    assert core.add_manual("bad:port") is None and core.add_manual("10.0.0.5") == "10.0.0.5:8094"

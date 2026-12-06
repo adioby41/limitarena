@@ -2,11 +2,17 @@
 from __future__ import annotations
 
 import argparse
+import json
+import socket
+import uuid
 import logging
 import os
 import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+
+
+log = logging.getLogger("screen")
 
 
 def home_dir() -> Path:
@@ -26,7 +32,9 @@ def parse_geometry(text: str | None) -> tuple[int, int, int, int] | None:
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="LimitScreen")
-    p.add_argument("--collector", default="ws://127.0.0.1:8092", help="адрес Сборщика")
+    p.add_argument("--collector", default=None, help="адрес Сборщика (по умолчанию — последний, что выбрал Контроллер)")
+    p.add_argument("--name", default=None, help="имя экрана для Контроллера")
+    p.add_argument("--control-port", type=int, default=8094, help="порт для Контроллера (0 — любой свободный, -1 — выключить)")
     p.add_argument("--mode", choices=["full", "led", "overlay", "window"], default="full")
     p.add_argument("--monitor", default=None, help="номер монитора (1, 2…) или часть его имени")
     p.add_argument("--geometry", type=parse_geometry, default=None, help="X,Y,W,H для led/overlay")
@@ -51,10 +59,37 @@ def main(argv: list[str] | None = None) -> None:
     from PySide6.QtGui import QGuiApplication
     from .app import ScreenApp
 
+    # настройки, которые меняет Контроллер (Сборщик, имя), живут рядом с программой
+    settings_path = home / "screen_settings.json"
+    try:
+        settings = json.loads(settings_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        settings = {}
+    if not settings.get("id"):
+        settings["id"] = uuid.uuid4().hex[:12]
+    name = a.name or settings.get("name") or f"{socket.gethostname()} · {a.mode}"
+    collector = a.collector or settings.get("collector") or "ws://127.0.0.1:8092"
+    if a.collector:
+        collector = a.collector if a.collector.startswith("ws") else f"ws://{a.collector}"
+        if ":" not in collector.split("//", 1)[1]:
+            collector += ":8092"
+
+    def save(**kw):
+        settings.update({k: v for k, v in kw.items() if v})
+        try:
+            settings_path.write_text(json.dumps(settings, ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError:
+            log.warning("не удалось сохранить %s", settings_path)
+
+    save(name=name)
+    # в демо на одном ПК бывает два экрана — каждому свой свободный порт
+    control_port = None if a.control_port < 0 else (0 if a.demo else a.control_port)
+
     app = QGuiApplication(sys.argv[:1])
     app.setApplicationName("LIMIT Экран")
-    ScreenApp(app, url=a.collector, mode=a.mode, layout=a.layout, monitor=a.monitor,
-              geometry=a.geometry, background=a.background, preview=a.preview, demo=a.demo)
+    ScreenApp(app, url=collector, mode=a.mode, layout=a.layout, monitor=a.monitor,
+              geometry=a.geometry, background=a.background, preview=a.preview, demo=a.demo,
+              control_port=control_port, ident={"id": settings["id"], "name": name}, on_settings=save)
     sys.exit(app.exec())
 
 

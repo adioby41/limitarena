@@ -9,6 +9,7 @@ Item {
     id: root
     property var view: (typeof screenView !== "undefined" && screenView) ? screenView.data : ({ mode: "idle" })
     property color bg: (typeof screenBackground !== "undefined") ? screenBackground : "#000000"
+    property bool interactive: true          // в предпросмотре Контроллера — false (без F11 и двойного щелчка)
 
     FontLoader { id: fOswald; source: assetsUrl + "/fonts/Oswald-Bold.ttf" }
 
@@ -44,7 +45,7 @@ Item {
         // косые полосы справа — фирменный мотив LIMIT, очень тёмные, не мешают цифрам
         Item {
             // под логотипом полос нет — брендбук: логотип не ставим на пёстрый фон
-            visible: root.view && root.view.mode !== "idle"
+            visible: root.view && ["idle", "blank", "winner", "top3", "text"].indexOf(root.view.mode) < 0
             x: 176 * th.u; y: 0; width: 160 * th.u; height: 168 * th.u
             clip: true
             Repeater {
@@ -60,14 +61,14 @@ Item {
         }
         // полоса шапки и лаймовая метка слева
         Rectangle {
-            visible: root.view && root.view.mode !== "idle"
+            visible: root.view && ["idle", "blank", "winner", "top3", "text"].indexOf(root.view.mode) < 0
             x: 0; y: 0; width: 336 * th.u; height: 32 * th.u
             gradient: Gradient { orientation: Gradient.Horizontal
                 GradientStop { position: 0; color: "#1A1A1A" }
                 GradientStop { position: 1; color: "#0A0A0A" } }
         }
         Rectangle {
-            visible: root.view && root.view.mode !== "idle"
+            visible: root.view && ["idle", "blank", "winner", "top3", "text"].indexOf(root.view.mode) < 0
             x: 0; y: 6 * th.u; width: 4 * th.u; height: 20 * th.u
             color: th.accent
         }
@@ -78,6 +79,10 @@ Item {
                 var m = root.view ? root.view.mode : "idle";
                 if (m === "field") return field;
                 if (m === "clock" || m === "start" || m === "results" || m === "finish") return run;
+                if (m === "winner") return winner;
+                if (m === "top3") return top3;
+                if (m === "text") return textCard;
+                if (m === "blank") return blank;
                 return idle;
             }
         }
@@ -98,16 +103,21 @@ Item {
         if (!win) return;
         if (win.visibility === Window.FullScreen) win.showNormal(); else win.showFullScreen();
     }
-    focus: true
+    focus: root.interactive
     Keys.onPressed: function(e) {
         if (e.key === Qt.Key_F11) { root.toggleFull(); e.accepted = true; }
         else if (e.key === Qt.Key_Escape && Window.window && Window.window.visibility === Window.FullScreen) {
             Window.window.showNormal(); e.accepted = true;
         }
     }
-    MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton; onDoubleClicked: root.toggleFull() }
+    MouseArea { enabled: root.interactive; anchors.fill: parent; acceptedButtons: Qt.LeftButton
+                onDoubleClicked: root.toggleFull() }
 
     Component { id: field; Field { view: root.view; theme: th } }
     Component { id: run; Run { view: root.view; theme: th } }
+    Component { id: winner; Winner { view: root.view; theme: th } }
+    Component { id: top3; Top3 { view: root.view; theme: th } }
+    Component { id: textCard; TextCard { view: root.view; theme: th } }
+    Component { id: blank; Item {} }
     Component { id: idle; Idle { view: root.view; theme: th; compact: true } }
 }
