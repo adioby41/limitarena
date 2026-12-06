@@ -141,3 +141,39 @@ def test_real_women_long_jump_negative_wind(tmp_path):
            for a in c.store.snapshot()["attempts"] if a["event_no"] == "19"}
     assert att == {("294", 1): ("8.20", "+0.3"), ("294", 2): ("X", ""),
                    ("327", 1): ("5.25", "-2.6"), ("327", 2): ("-", "")}
+
+
+def merged(*pairs):
+    """Оба канала записи в одном потоке по настоящему времени — как на секторе."""
+    recs = [(t, ch, c) for ch, path in pairs for t, c in read_records(path, absolute=True)]
+    return sorted(recs, key=lambda r: r[0])
+
+
+def test_card_timer_then_result_real_sector(tmp_path):
+    c = Collector(Config(home=tmp_path, raw=False))
+    cards = []
+    for _, ch, data in merged(("results", RES3), ("timer", TIM3)):
+        cards += [d for d in c.feed(ch, data) if d["type"] == "card"]
+
+    def seq(name):
+        out = []
+        for d in cards:
+            if d["name"] != name:
+                continue
+            st = (d["slot"], d["result"], d["wind"], d["height"], d["last_mark"])
+            if not out or out[-1] != st:
+                out.append(st)
+        return out
+
+    # Длина: таймер -> результат на его месте -> ветер дописывается
+    sof = seq("Софья Сучкова")
+    assert sof[:4] == [("idle", None, None, None, None), ("timer", None, None, None, None),
+                       ("result", "8.20", "", None, None), ("result", "8.20", "+0.3", None, None)]
+    # Высота: высота видна всегда, таймер рядом, после прыжка — отметка
+    pav = seq("Павел Селиверстов")
+    assert pav[:3] == [("idle", None, None, "1.00", None), ("timer", None, None, "1.00", None),
+                       ("result", None, None, "1.00", "O")]
+    assert all(d["height"] for d in cards if d["subtype"] == "jump_v")
+    # пока идёт таймер, в карточке есть секунды и полное время для кольца
+    t = next(d for d in cards if d["slot"] == "timer")
+    assert t["timer"]["active"] and t["timer"]["total"] in (60, 90)

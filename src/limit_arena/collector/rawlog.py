@@ -35,9 +35,10 @@ class RawWriter:
         self.f.close()
 
 
-def read_records(path: Path, bin_chunk: int = 512, bin_interval: float = 0.05
-                 ) -> Iterator[tuple[float, bytes]]:
-    """(смещение от начала в секундах, байты)."""
+def read_records(path: Path, bin_chunk: int = 512, bin_interval: float = 0.05,
+                 absolute: bool = False) -> Iterator[tuple[float, bytes]]:
+    """(смещение от начала в секундах, байты); absolute=True — время записи
+    (нужно, чтобы свести каналы результатов и таймера в один поток)."""
     data = path.read_bytes()
     if not data.startswith(MAGIC):
         t = 0.0
@@ -52,7 +53,7 @@ def read_records(path: Path, bin_chunk: int = 512, bin_interval: float = 0.05
         chunk = data[pos:pos + n]
         pos += n
         if t0 is None:
-            t0 = ts
+            t0 = 0.0 if absolute else ts
         yield ts - t0, chunk
 
 

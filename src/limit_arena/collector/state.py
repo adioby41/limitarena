@@ -52,7 +52,7 @@ class FieldState:
             if secs is None:
                 self.timer_total = None
             self.timer, self.timer_at, self.timer_seconds = item.text, time.time(), secs
-            return [self.timer_delta()] if changed else []
+            return [self.timer_delta(), self.card()] if changed else []
         if isinstance(item, Command):
             # Trigger T0/M0 — внутренние переключатели раскладок ResulTV, экранам не нужны.
             if item.name == "Trigger":
@@ -107,7 +107,9 @@ class FieldState:
                     deltas.append({"type": "attempt", "key": list(key), "bib": ln.bib,
                                    "attempt": att, "mark": ln.mark, "wind": wind,
                                    "official": h.is_official})
+                self.current["subtype"] = subtype
                 deltas.append({"type": "current", **self.current})
+                deltas.append(self.card())
             else:
                 rows = []
                 for ln in page.lines:
@@ -125,10 +127,45 @@ class FieldState:
         return {"type": "timer", "text": self.timer, "active": self.timer_seconds is not None,
                 "seconds": self.timer_seconds, "total": self.timer_total}
 
+    def card(self) -> dict:
+        """Карточка сектора — что показывать в месте результата прямо сейчас.
+
+        Длина, тройной, метания: пока результата нет — таймер попытки (slot
+        "timer"; "idle", если таймер не запущен); пришёл результат — он встаёт
+        на место таймера (slot "result") до вызова следующего спортсмена.
+        Высота, шест: высота планки видна всегда (height); рядом таймер, а после
+        прыжка — отметка попытки (O / X / -), slot "result".
+        """
+        cur = self.current or {}
+        timer = self.timer_delta()
+        card = {"type": "card", "bib": cur.get("bib"), "name": cur.get("name"),
+                "team": cur.get("team"), "place": cur.get("place"),
+                "attempt": cur.get("attempt"), "subtype": cur.get("subtype"),
+                "key": cur.get("key"), "timer": timer,
+                "result": None, "wind": None, "height": None, "marks": None, "last_mark": None}
+        if not cur:
+            card["slot"] = "timer" if timer["active"] else "idle"
+            return card
+        if cur.get("height") is not None:                       # высота / шест
+            marks, att = cur.get("marks") or "", cur.get("attempt") or 0
+            card.update(height=cur["height"], marks=marks)
+            done = bool(marks) and len(marks) >= att             # отметка этой попытки уже есть
+            if done:
+                card.update(slot="result", last_mark=marks[-1])
+            else:
+                card["slot"] = "timer" if timer["active"] else "idle"
+            return card
+        if cur.get("mark"):                                      # результат пришёл
+            card.update(slot="result", result=cur["mark"], wind=cur.get("wind") or "")
+        else:
+            card["slot"] = "timer" if timer["active"] else "idle"
+        return card
+
     def snapshot(self) -> dict:
         snap = self.store.snapshot()
         snap["current"] = self.current
         snap["timer"] = self.timer_delta()
+        snap["card"] = self.card()
         return snap
 
 
