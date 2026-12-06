@@ -297,6 +297,29 @@ Rectangle {
         }
     }
 
+    // ---------- QR-код пульта ----------
+    Popup {
+        id: qrPop
+        anchors.centerIn: Overlay.overlay
+        width: 420; modal: true; padding: 22
+        background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
+        ColumnLayout {
+            anchors.fill: parent; spacing: 12
+            Text { text: "ПУЛЬТ НА ТЕЛЕФОНЕ"; color: root.ecru; font.family: root.head; font.pixelSize: 20 }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 13
+                   text: "Наведите камеру телефона на код — откроется пульт, код входа уже внутри. Телефон должен быть в той же сети (Wi-Fi), что и этот ноутбук." }
+            Image {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: 320; Layout.preferredHeight: 320
+                source: (control && control.remote) ? control.remote.qr : ""
+                fillMode: Image.PreserveAspectFit; smooth: false
+            }
+            Text { Layout.alignment: Qt.AlignHCenter; color: root.ecru; font.pixelSize: 14
+                   text: (control && control.remote) ? control.remote.url + "   код " + control.remote.code : "" }
+            Pill { Layout.alignment: Qt.AlignRight; label: "Закрыть"; onClicked: qrPop.close() }
+        }
+    }
+
     // ---------- мероприятия ----------
     Popup {
         id: profNew
@@ -587,7 +610,8 @@ Rectangle {
                     height: 34; radius: 17; color: "#24282C"; border.color: root.line
                     width: phoneTxt.implicitWidth + 28
                     Text { id: phoneTxt; anchors.centerIn: parent; font.pixelSize: 13; color: root.ecru
-                           text: "Телефон: " + ((control && control.remote) ? control.remote.url.replace("http://", "") + "  ·  код " + control.remote.code : "") }
+                           text: "Телефон: " + ((control && control.remote) ? control.remote.url.replace("http://", "") + "  ·  код " + control.remote.code : "") + "  ·  QR" }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: qrPop.open() }
                 }
                 Text { color: root.muted; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter
                        text: "Экранов: " + root.screens.filter(function(s) { return s.online }).length + " из " + root.screens.length
@@ -724,7 +748,7 @@ Rectangle {
                                     radius: 8; color: "#000000"; clip: true
                                     Scr.Main {
                                         anchors.fill: parent
-                                        objectName: "preview"
+                                        objectName: "preview:" + card.s.addr
                                         interactive: false
                                         view: card.s.view
                                     }

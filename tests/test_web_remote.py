@@ -51,3 +51,14 @@ def test_web_remote_code_state_and_command(tmp_path):
     assert post({"a": "show", "w": "logo", "t": "group:", "force": True})["ok"] and len(sent) == 1
     assert post({"a": "show", "w": "live", "t": "group:"})["ok"]                    # Live — без вопросов
     assert post({"a": "show", "w": "logo", "t": "10.0.0.2:8094"})["ok"]            # один экран — осознанно
+
+
+def test_qr_and_shot(tmp_path):
+    core = ControlCore(discovery_port=0, media_dir=tmp_path / "m")
+    w = WebRemote(core, port=0, code="4321")
+    assert w.start()
+    assert w.link.endswith("/?k=4321") and w.qr_png(tmp_path / "qr.png")
+    assert (tmp_path / "qr.png").read_bytes()[:4] == b"\x89PNG"
+    w.shots["a:1"] = b"\xff\xd8jpeg"
+    st, body = _get(f"http://127.0.0.1:{w.port}/api/shot?k=4321&a=a:1")
+    assert st == 200 and body.startswith(b"\xff\xd8")

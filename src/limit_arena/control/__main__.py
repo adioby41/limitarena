@@ -50,8 +50,13 @@ def main(argv: list[str] | None = None) -> None:
     remote = WebRemote(core)
     remote.start()
     bridge = ControlBridge(core)
-    bridge.remote_url, bridge.remote_code = remote.url, remote.code
+    bridge.remote_url, bridge.remote_code, bridge.web = remote.url, remote.code, remote
+    from PySide6.QtCore import QUrl
+    qr = home / "logs" / "pult_qr.png"
+    if remote.url and remote.qr_png(qr):
+        bridge.qr_url = QUrl.fromLocalFile(str(qr)).toString()
     win = make_window(bridge)
+    bridge.window = win
     win.show()
     logging.getLogger("control").info("controller started")
     sys.exit(app.exec())

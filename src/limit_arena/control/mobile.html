@@ -26,6 +26,7 @@
   .card { background:var(--panel); border-radius:16px; padding:14px; margin-bottom:10px; }
   .card .n { font-family: Osw, sans-serif; font-size:19px; display:flex; align-items:center; gap:8px; }
   .card .now { color:var(--muted); font-size:13px; margin:4px 0 10px; }
+  .card img { width:100%; aspect-ratio: 2 / 1; object-fit: cover; background:#000; border-radius:10px; display:block; margin-bottom:10px; }
   .card.sel { outline: 2px solid var(--lime); }
   .row { display:flex; gap:8px; }
   input { flex:1; min-width:0; background:var(--bg); border:1px solid var(--line); color:var(--ecru);
@@ -141,13 +142,18 @@ function render() {
      <div class="row"><button onclick='rec(${JSON.stringify(r.id)},"show")'>Показать</button>
      <button onclick='rec(${JSON.stringify(r.id)},"queue")'>В очередь</button>
      <button class="x" style="margin-left:auto" onclick='rec(${JSON.stringify(r.id)},"dismiss")'>✕</button></div></div>`).join("");
+  const t = Date.now();
   $("screens").innerHTML = st.screens.map(s => `<div class="card ${s.addr === target ? "sel" : ""} ${s.online ? "" : "off"}" onclick='setTarget(${JSON.stringify(s.addr)})'>
+     ${s.online ? `<img src="/api/shot?k=${encodeURIComponent(code)}&a=${encodeURIComponent(s.addr)}&t=${t}" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'">` : ""}
      <div class="n"><span class="dot" style="background:${s.online ? "var(--lime)" : "var(--red)"}"></span>${esc(s.name)}</div>
      <div class="now">${s.online ? esc(s.now) : "нет связи"}${s.group ? " · " + esc(s.group) : ""}${s.queue ? " · очередь " + s.queue : ""}</div></div>`).join("")
      || `<p class="hint">Экранов пока нет.</p>`;
 }
 function rec(id, d) { cmd({a:"rec", id, do:d}); }
 
+// QR-код с ноутбука: адрес уже с кодом (?k=1234) — вход без набора
+const qk = new URLSearchParams(location.search).get("k");
+if (qk) { store("limit_code", qk); history.replaceState(null, "", "/"); }
 code = store("limit_code") || "";
 if (code) api("/api/state").then(start).catch(() => { $("login").hidden = false; }); else $("login").hidden = false;
 </script>

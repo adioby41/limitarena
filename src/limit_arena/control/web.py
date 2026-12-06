@@ -58,6 +58,8 @@ class WebRemote:
         self.port = port
         self.code = code or f"{random.randint(0, 9999):04d}"
         self.url = ""
+        self.shots: dict[str, bytes] = {}       # адрес экрана -> JPEG предпросмотра (снимает окно Контроллера)
+        self.last_seen = 0.0                    # когда телефон последний раз спрашивал — снимать только тогда
 
     def start(self) -> bool:
         remote = self
@@ -109,7 +111,17 @@ class WebRemote:
                             self.wfile.write(data)
                 elif path == "/api/state":
                     if self._authed():
+                        import time as _t
+                        remote.last_seen = _t.time()
                         self._json(remote.state())
+                elif path == "/api/shot":
+                    if self._authed():
+                        a = parse_qs(urlparse(self.path).query).get("a", [""])[0]
+                        img = remote.shots.get(a)
+                        if img:
+                            self._send(200, img, "image/jpeg")
+                        else:
+                            self._send(404, b"", "image/jpeg")
                 else:
                     self._send(404, b"not found", "text/plain")
 
@@ -132,11 +144,22 @@ class WebRemote:
             return False
         self.port = srv.server_address[1]
         self.url = f"http://{local_ip()}:{self.port}"
+        self.link = f"{self.url}/?k={self.code}"            # QR-код: открыть и сразу войти
         threading.Thread(target=srv.serve_forever, name="web-remote", daemon=True).start()
         log.info("пульт для телефона: %s (код %s)", self.url, self.code)
         return True
 
     # ---------- данные и команды ----------
+    def qr_png(self, path) -> bool:
+        """QR-код ссылки на пульт (с кодом входа) — картинка для окна Контроллера."""
+        try:
+            import segno
+            segno.make(self.link, error="m").save(str(path), scale=12, border=2, dark="#16181A", light="#ECEBE4")
+            return True
+        except Exception:
+            log.exception("QR")
+            return False
+
     def state(self) -> dict:
         c = self.core
         screens = [{"addr": s.get("addr"), "name": s.get("name") or s.get("addr"), "online": bool(s.get("online")),

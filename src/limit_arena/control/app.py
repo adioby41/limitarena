@@ -31,6 +31,12 @@ class ControlBridge(QObject):
         self._recs: list = []
         self.remote_url = ""                  # пульт для телефона (web.py)
         self.remote_code = ""
+        self.web = None
+        self.qr_url = ""
+        self.window = None
+        self._grabs: list = []
+        self.shot_timer = QTimer(interval=1000, timeout=self._shoot)
+        self.shot_timer.start()
         self._seen = (-1, None)
         self.timer = QTimer(interval=250, timeout=self._poll)
         self.timer.start()
@@ -86,7 +92,41 @@ class ControlBridge(QObject):
     recs = Property("QVariant", get_recs, notify=changed)
 
     def get_remote(self):
-        return {"url": self.remote_url, "code": self.remote_code}
+        return {"url": self.remote_url, "code": self.remote_code, "qr": self.qr_url}
+
+    def _shoot(self) -> None:
+        """Снимки предпросмотров экранов для пульта на телефоне — только пока телефон смотрит."""
+        r, w = self.web, self.window
+        if r is None or w is None or time.time() - r.last_seen > 5 or not self._grabs == []:
+            return
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QSize
+        root = w.rootObject()
+        if root is None:
+            return
+        def walk(it):                       # делегаты Repeater — только визуальные дети, findChildren их не видит
+            for ch in it.childItems():
+                yield ch
+                yield from walk(ch)
+        for item in walk(root):
+            name = item.objectName()
+            if not name.startswith("preview:") or item.width() < 10:
+                continue
+            addr = name[8:]
+            res = item.grabToImage(QSize(480, 240))
+            if res is None:
+                continue
+            self._grabs.append(res)
+
+            def done(res=res, addr=addr):
+                buf = QByteArray()
+                b = QBuffer(buf)
+                b.open(QIODevice.WriteOnly)
+                res.image().save(b, "JPG", 75)
+                r.shots[addr] = bytes(buf)
+                if res in self._grabs:
+                    self._grabs.remove(res)
+            res.ready.connect(done)
+        QTimer.singleShot(3000, self._grabs.clear)      # не дождались — не зависнуть
 
     remote = Property("QVariant", get_remote, notify=changed)
 
