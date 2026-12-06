@@ -1079,9 +1079,10 @@ Rectangle {
                 Image { source: (control && control.remote && control.remote.qr) || ""; Layout.preferredWidth: 110
                         Layout.preferredHeight: 110; fillMode: Image.PreserveAspectFit; smooth: false }
                 Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 13
-                       text: "С телефона (iPhone): наведите камеру на QR-код или откройте "
-                             + ((control && control.remote) ? control.remote.url + "  · код " + control.remote.code : "")
-                             + " — и вставьте ключ там. Телефон в той же сети Wi-Fi." }
+                       text: "С телефона (iPhone): наведите камеру на QR-код ("
+                             + ((control && control.remote) ? control.remote.url + ", код " + control.remote.code : "")
+                             + "). Если на телефоне загружен файл ключей на год — ключ недели подставится сам. "
+                             + "Телефон в той же сети Wi-Fi." }
             }
             RowLayout {
                 Item { Layout.fillWidth: true }

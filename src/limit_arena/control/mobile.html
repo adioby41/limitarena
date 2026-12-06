@@ -77,7 +77,9 @@
   <h1>LIMIT АРЕНА</h1>
   <h2>НУЖЕН КЛЮЧ</h2>
   <div class="err" id="keyWhy"></div>
-  <p class="hint">Вставьте ключ «LIMIT-…» (нажмите и держите поле → «Вставить») или выберите файл с ключом.</p>
+  <p class="hint">Вставьте ключ «LIMIT-…» (нажмите и держите поле → «Вставить») или выберите файл с ключом.
+     Файл на год («LIMIT ключи 2027.txt») телефон запомнит: дальше достаточно отсканировать QR-код — ключ недели подставится сам.</p>
+  <div class="hint" id="ringInfo"></div>
   <textarea id="keyIn" placeholder="LIMIT-…" autocapitalize="characters" autocorrect="off" spellcheck="false"></textarea>
   <div class="row" style="margin-top:8px">
     <label class="chip" style="text-align:center;flex:1">Файл с ключом<input type="file" accept=".txt,.key,text/plain" hidden onchange="keyFile(this)"></label>
@@ -171,7 +173,10 @@ function setTarget(t) { target = t; render(); }
 function render() {
   if (!st) return;
   if (st.locked) {
-    $("app").hidden = true; $("keyBox").hidden = false; $("keyWhy").textContent = st.reason || "Нет ключа";
+    $("app").hidden = true; $("keyBox").hidden = false;
+    if (!autoSent) $("keyWhy").textContent = st.reason || "Нет ключа";
+    $("ringInfo").textContent = ringText();
+    autoKey();
     return;
   }
   $("keyBox").hidden = true; $("app").hidden = false;
@@ -210,9 +215,48 @@ function render() {
 }
 function rec(id, d) { cmd({a:"rec", id, do:d}); }
 function qop(op) { cmd({a:"queue", op}); }
-async function sendKey() {
-  const k = $("keyIn").value.trim();
-  if (!k) return;
+
+// ---------- связка ключей на телефоне владельца: ключ недели подставляется сам ----------
+function b32(str) {
+  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"; let bits = 0, val = 0; const out = [];
+  for (const ch of str) { const i = A.indexOf(ch); if (i < 0) continue; val = (val << 5) | i; bits += 5;
+    if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } }
+  return out;
+}
+function keyDates(k) {           // даты ключа без проверки подписи (проверяет Контроллер)
+  const b = b32(k.replace(/^LIMIT-/, "").replace(/[^A-Z2-7]/g, ""));
+  if (b.length < 70 || b[0] !== 76 || b[1] !== 49) return null;
+  const day = n => new Date(Date.UTC(2024, 0, 1) + n * 86400000);
+  return {start: day((b[2] << 8) | b[3]), end: day((b[4] << 8) | b[5])};
+}
+function keysIn(text) { return (String(text).toUpperCase().match(/LIMIT-[A-Z2-7-]{60,}/g) || []); }
+function ring() { try { return JSON.parse(store("limit_keys") || "[]"); } catch (e) { return []; } }
+function addRing(list) {
+  const now = new Date(); const r = ring().concat(list).filter((k, i, a) => a.indexOf(k) === i)
+    .filter(k => { const d = keyDates(k); return d && d.end >= new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())); });
+  store("limit_keys", JSON.stringify(r)); return r;
+}
+function todayKey() {
+  const n = new Date(), t = new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()));
+  return ring().find(k => { const d = keyDates(k); return d && d.start <= t && t <= d.end; });
+}
+function ringText() {
+  const r = ring(); if (!r.length) return "На этом телефоне ключей нет.";
+  const last = r.map(keyDates).filter(Boolean).reduce((a, d) => d.end > a ? d.end : a, new Date(0));
+  return `На этом телефоне ключей: ${r.length}, до ${last.toLocaleDateString("ru-RU", {timeZone: "UTC"})}.`;
+}
+let autoSent = "";
+function autoKey() {
+  const k = todayKey();
+  if (k && k !== autoSent) { autoSent = k; $("keyIn").value = ""; $("keyWhy").textContent = "Ключ недели с этого телефона — отправляю…"; sendKey(k); }
+}
+async function sendKey(given) {
+  const text = given || $("keyIn").value;
+  const found = keysIn(text);
+  if (found.length > 1 || (found.length && !given)) addRing(found);       // запомнить на телефоне
+  const k = given || (found.length > 1 ? todayKey() : text.trim());
+  $("ringInfo").textContent = ringText();
+  if (!k) { $("keyWhy").textContent = found.length ? "В файле нет ключа на сегодня" : "Вставьте ключ"; return; }
   try {
     const r = await api("/api/cmd", {a:"key", code:k});
     $("keyErr").textContent = "";
