@@ -141,10 +141,11 @@ Item {
                                                      : (c.align === "center" ? Text.AlignHCenter : Text.AlignLeft)
                                 text: val
                                 font.family: theme.font
-                                font.pixelSize: (c.kind === "result" ? 54 : (c.kind === "attempt" ? 36 : 42)) * t.v
+                                font.pixelSize: (c.kind === "result" ? 54 : (c.kind === "attempt" || c.kind === "early" ? 36 : 42)) * t.v
                                 fontSizeMode: Text.HorizontalFit; minimumPixelSize: 20 * t.v
                                 color: {
                                     if (c.kind === "result") return rowItem.r.resultRed ? theme.red : theme.accent;
+                                    if (c.kind === "early") return theme.text2;     // неудачи на прошлых высотах — справочно
                                     if (c.kind === "attempt") {
                                         if (rowItem.r[c.key + "Best"]) return theme.accent;
                                         if (val.indexOf("X") >= 0 && val.indexOf("O") < 0) return theme.red;
