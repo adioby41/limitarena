@@ -40,12 +40,19 @@ class FieldState:
         self.current: dict | None = None     # текущий спортсмен на секторе
         self.timer: str = ""
         self.timer_at: float = 0.0
+        self.timer_seconds: int | None = None
+        self.timer_total: int | None = None
 
     def apply(self, item) -> list[dict]:
         if isinstance(item, TimerTick):
             changed = item.text != self.timer
-            self.timer, self.timer_at = item.text, time.time()
-            return [{"type": "timer", "text": item.text}] if changed else []
+            secs = timer_seconds(item.text)
+            if secs is not None and self.timer_seconds is None:
+                self.timer_total = attempt_total(secs)          # начало отсчёта
+            if secs is None:
+                self.timer_total = None
+            self.timer, self.timer_at, self.timer_seconds = item.text, time.time(), secs
+            return [self.timer_delta()] if changed else []
         if isinstance(item, Command):
             # Trigger T0/M0 — внутренние переключатели раскладок ResulTV, экранам не нужны.
             if item.name == "Trigger":
@@ -114,8 +121,34 @@ class FieldState:
                 deltas.append({"type": "standings", "key": list(key), "rows": rows})
         return deltas
 
+    def timer_delta(self) -> dict:
+        return {"type": "timer", "text": self.timer, "active": self.timer_seconds is not None,
+                "seconds": self.timer_seconds, "total": self.timer_total}
+
     def snapshot(self) -> dict:
         snap = self.store.snapshot()
         snap["current"] = self.current
-        snap["timer"] = self.timer
+        snap["timer"] = self.timer_delta()
         return snap
+
+
+def timer_seconds(text: str) -> int | None:
+    """Таймер попытки FieldLynx (сверено с записью 06.12.2026): "1:30" … "1:00",
+    меньше минуты — "59" … "1"; "0" — таймер остановлен или сброшен (скрыть).
+    Возвращает оставшиеся секунды или None, если таймер не идёт."""
+    t = (text or "").strip()
+    try:
+        if ":" in t:
+            m, s = t.split(":", 1)
+            secs = int(m) * 60 + int(s)
+        else:
+            secs = int(t)
+    except ValueError:
+        return None
+    return secs if secs > 0 else None
+
+
+def attempt_total(first: int) -> int:
+    """Полное время попытки для кольца прогресса. FieldLynx шлёт кадр раз в
+    секунду, поэтому первый может прийти уже как 1:29 — округляем до 30 сек."""
+    return first + 1 if first % 30 == 29 else first

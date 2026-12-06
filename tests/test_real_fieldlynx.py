@@ -112,3 +112,32 @@ def test_both_channels_give_same_result(tmp_path):
     key = lambda s: (sorted((x["bib"], x["attempt"], x["mark"]) for x in s["attempts"]),
                      sorted((x["bib"], x["seq"], x["height"], x["marks"]) for x in s["vertical"]))
     assert key(a) == key(b)
+
+
+TIM3 = FIX / "2026-12-06_sector1_hj_lj_women_timer.raw"
+RES3 = FIX / "2026-12-06_sector1_hj_lj_women_results.raw"
+
+
+def test_real_attempt_timer(tmp_path):
+    c = Collector(Config(home=tmp_path, raw=False))
+    deltas = []
+    for chunk in chunks(TIM3):
+        deltas += c.feed("timer", chunk)
+    ticks = [d for d in deltas if d["type"] == "timer"]
+    assert ticks[0] == {"type": "timer", "text": "1:30", "active": True, "seconds": 90, "total": 90}
+    stops = [d for d in ticks if d["text"] == "0"]
+    assert stops and all(not d["active"] and d["seconds"] is None for d in stops)
+    assert any(d["text"] == "59" and d["seconds"] == 59 for d in ticks)
+    # в записи попытки на 1:30 и на 1:00; отсчёт, начавшийся с 1:29, считается от 1:30
+    active = [d for d in ticks if d["active"]]
+    assert {d["total"] for d in active} == {60, 90}
+    assert all(d["total"] >= d["seconds"] for d in active)
+    assert c.state.timer_delta()["active"] is False     # запись закончилась остановкой
+
+
+def test_real_women_long_jump_negative_wind(tmp_path):
+    c = run(tmp_path, ("results", RES3))
+    att = {(a["bib"], a["attempt"]): (a["mark"], a["wind"])
+           for a in c.store.snapshot()["attempts"] if a["event_no"] == "19"}
+    assert att == {("294", 1): ("8.20", "+0.3"), ("294", 2): ("X", ""),
+                   ("327", 1): ("5.25", "-2.6"), ("327", 2): ("-", "")}
