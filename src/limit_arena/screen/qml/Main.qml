@@ -89,8 +89,7 @@ Item {
                 if (m === "top3") return top3;
                 if (m === "text") return textCard;
                 if (m === "blank") return blank;
-                if (m === "media") return media;
-                if (m === "table" || m === "slider") return blank;
+                if (m === "table" || m === "slider" || m === "media") return blank;   // эти — на весь экран, ниже
                 return idle;
             }
         }
@@ -99,8 +98,8 @@ Item {
     // большой экран и логотипы — на всю площадь 16:9 (не в полосе 2:1)
     Loader {
         anchors.fill: parent
-        active: root.view && (root.view.mode === "table" || root.view.mode === "slider")
-        sourceComponent: root.view && root.view.mode === "slider" ? slider : table
+        active: root.view && ["table", "slider", "media"].indexOf(root.view.mode) >= 0
+        sourceComponent: !root.view ? null : (root.view.mode === "slider" ? slider : (root.view.mode === "media" ? media : table))
     }
 
     // «нет связи» (ТЗ п. 7.5): последний кадр держится, таймеры скрыты

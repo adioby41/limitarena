@@ -344,8 +344,6 @@ Rectangle {
         property string title: ""
         property bool now: false               // true — «Показать сейчас», false — «В очередь»
         property bool tablesOnly: false        // «Таблицы…»: только выбрать и сразу показать, без очереди
-        property int qHeat: 2
-        property int qTime: 2
         property string mainWhat: "live"
         property string mainName: ""
         property string mainText: ""
@@ -395,15 +393,21 @@ Rectangle {
         width: Math.min(root.width - 60, 1240); height: Math.min(root.height - 60, 820)
         modal: true; padding: 20
         background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
-        RowLayout {
-            anchors.fill: parent; spacing: 20
+        // узкое окно — колонки друг под другом
+        readonly property bool narrow: width < 1050
+        GridLayout {
+            anchors.fill: parent; columnSpacing: 20; rowSpacing: 14
+            columns: progPop.narrow || progPop.tablesOnly ? 1 : 3
             // ---- что можно вывести ----
             ColumnLayout {
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 3
+                Layout.preferredHeight: 3
+                clip: true
                 spacing: 10
                 Text { text: (progPop.tablesOnly ? "ПОКАЗАТЬ СЕЙЧАС · " : "ПРОГРАММА · ") + progPop.title
                        color: root.ecru; font.family: root.head; font.pixelSize: 20 }
-                RowLayout {
+                Flow {
+                    Layout.fillWidth: true
                     spacing: 8
                     Pill { visible: !progPop.tablesOnly; label: "В очередь"; active: !progPop.now; onClicked: progPop.now = false }
                     Pill { visible: !progPop.tablesOnly; label: "Показать сейчас"; active: progPop.now; onClicked: progPop.now = true }
@@ -411,10 +415,6 @@ Rectangle {
                            text: "Выберите — сразу на экран, до кнопки «Live». Очередь не меняется." }
                     Item { width: 12 }
                     Pill { visible: progPop.tablesOnly; label: "Закрыть"; onClicked: progPop.close() }
-                    Text { text: "Финал: Q"; color: root.muted; font.pixelSize: 13 }
-                    SpinBox { from: 0; to: 8; value: progPop.qHeat; onValueModified: progPop.qHeat = value; implicitWidth: 100 }
-                    Text { text: "q"; color: root.muted; font.pixelSize: 13 }
-                    SpinBox { from: 0; to: 8; value: progPop.qTime; onValueModified: progPop.qTime = value; implicitWidth: 100 }
                 }
                 Flow {
                     Layout.fillWidth: true; spacing: 8
@@ -468,10 +468,6 @@ Rectangle {
                                             Pill { visible: colCat.c.kind === "finish" && parent.parent.e.heats.length > 1; height: 30; label: "Общая таблица"
                                                    onClicked: progPop.add({ what: "summary", src: colCat.c.url, event_no: evFlow.parent.e.event_no,
                                                                             round: evFlow.parent.e.round, title: evFlow.parent.ttl + " · общая таблица" }) }
-                                            Pill { visible: colCat.c.kind === "finish" && parent.parent.e.round !== "3"; height: 30; label: "Состав финала"
-                                                   onClicked: progPop.add({ what: "final", src: colCat.c.url, event_no: evFlow.parent.e.event_no,
-                                                                            round: evFlow.parent.e.round, q: progPop.qHeat, qt: progPop.qTime,
-                                                                            title: evFlow.parent.e.name + " · состав финала (Q" + progPop.qHeat + " q" + progPop.qTime + ")" }) }
                                             Pill { visible: colCat.c.kind !== "finish"; height: 30; label: "Итоги"
                                                    onClicked: progPop.add({ what: "field", src: colCat.c.url, event_no: evFlow.parent.e.event_no,
                                                                             round: evFlow.parent.e.round, title: evFlow.parent.e.name + " · итоги" }) }
@@ -483,11 +479,13 @@ Rectangle {
                     }
                 }
             }
-            Rectangle { visible: !progPop.tablesOnly; Layout.fillHeight: true; width: 1; color: root.line }
+            Rectangle { visible: !progPop.tablesOnly && !progPop.narrow; Layout.fillHeight: true; width: 1; color: root.line }
             // ---- основной экран и очередь ----
             ColumnLayout {
                 visible: !progPop.tablesOnly
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 2
+                Layout.preferredHeight: 2
+                clip: true
                 spacing: 10
                 Text { text: "ОСНОВНОЙ ЭКРАН"; color: root.muted; font.family: root.head; font.pixelSize: 16 }
                 Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 12

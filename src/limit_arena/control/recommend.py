@@ -86,8 +86,5 @@ def scan(url: str, name: str, m: ScreenModel, seen: set) -> list[dict]:
             if len(heats) > 1 and heats <= r["results"]:
                 rec(f"{ev}|{rnd}|all", f"{title}: прошли все забеги ({len(heats)}) — общая таблица",
                     {"what": "summary", "event_no": ev, "round": rnd, "title": f"{title} · общая таблица"})
-                if rnd != "3":
-                    rec(f"{ev}|{rnd}|final", f"{title}: можно показать состав финала",
-                        {"what": "final", "event_no": ev, "round": rnd, "q": 2, "qt": 2,
-                         "title": f"{title} · состав финала"}, actions=("show", "queue", "final"))
+
     return out

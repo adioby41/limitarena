@@ -53,7 +53,7 @@ def test_finish_all_heats_done():
     m.data = {"heats": [{"event_no": "5", "round": "1", "heat": str(h), "kind": k, "name": "Бег 400 м",
                          "official": 1, "lines": []} for h in (1, 2) for k in ("start", "results")]}
     whats = [x["item"]["what"] for x in scan("u", "Ф", m, set())]
-    assert whats.count("heat") == 2 and "summary" in whats and "final" in whats
+    assert whats.count("heat") == 2 and "summary" in whats and "final" not in whats
 
 
 def test_newer_round_replaces_older_and_no_duplicates():
