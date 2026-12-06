@@ -149,6 +149,11 @@ class ControlBridge(QObject):
                 self.core.show_item(a, {"what": "slider", "items": imgs, "sec": 6})
 
     @Slot(str)
+    def resume(self, target: str) -> None:
+        for a in self._targets(target):
+            self.core.send(a, {"cmd": "resume"})
+
+    @Slot(str)
     def stopQueue(self, target: str) -> None:
         """Остановить очередь: пункты убрать, основной экран оставить."""
         for a in self._targets(target):

@@ -367,8 +367,15 @@ class ControlCore:
                 self._tasks[addr] = asyncio.ensure_future(self._screen_loop(addr))
 
     def collectors(self) -> list[dict]:
+        """Сборщики в сети. Один и тот же (имя + порт), услышанный по двум адресам или со старым
+        номером после обновления, — один раз: берётся тот, что объявлялся последним."""
+        best: dict = {}
+        for m in self.listener.alive("collector"):
+            k = (m.get("name", ""), m.get("port"))
+            if k not in best or m.get("seen", 0) > best[k].get("seen", 0) + 3:
+                best[k] = m
         return [{"name": m.get("name", ""), "kind": m.get("kind", ""), "url": f"ws://{m['ip']}:{m['port']}",
-                 "screens": m.get("screens", 0)} for m in self.listener.alive("collector")]
+                 "screens": m.get("screens", 0)} for m in sorted(best.values(), key=lambda m: str(m.get("name", "")))]
 
     async def _screen_loop(self, addr: str) -> None:
         url = f"ws://{addr}"

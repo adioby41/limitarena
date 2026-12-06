@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import sys
 from logging.handlers import RotatingFileHandler
@@ -89,16 +90,62 @@ def main(argv: list[str] | None = None) -> None:
     replay, speed = None, 1.0
     if a.replay:
         replay, speed = parse_replay(a.replay)
+    for attempt in (1, 2):
+        col = Collector(cfg)
+        try:
+            asyncio.run(col.run(replay=replay, speed=speed, loop=a.loop, demo=a.demo))
+            return
+        except KeyboardInterrupt:
+            return
+        except OSError as e:
+            if not is_port_busy(e):
+                raise
+            col.store.close()
+            logging.getLogger("collector").error("port busy: %s", e)
+            other = probe_collector(cfg.ws_port) if attempt == 1 else None
+            if other is None:
+                print(port_busy_text(e))
+                sys.exit(2)
+            # на этом компьютере уже работает Сборщик (окно свёрнуто или спрятано) — предложить закрыть его
+            print("\n" + "=" * 60)
+            print(f"На этом компьютере уже работает Сборщик «{other}»")
+            print("(его окно может быть свёрнуто или за другими окнами).")
+            try:
+                ans = input("Закрыть его и запустить этот? [Д/н]: ").strip().lower()
+            except EOFError:
+                ans = "н"
+            if ans not in ("", "д", "да", "y", "yes", "l"):
+                sys.exit(2)
+            ask_quit(cfg.ws_port)
+            import time
+            time.sleep(2.5)
+            print("Старый Сборщик закрыт, запускаю этот…\n")
+
+
+def probe_collector(port: int) -> str | None:
+    """Кто занимает порт экранов: Сборщик LIMIT (вернуть его имя) или чужая программа (None)."""
+    async def go():
+        import websockets
+        async with websockets.connect(f"ws://127.0.0.1:{port}", open_timeout=2) as ws:
+            msg = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            return msg.get("node") or "Сборщик" if msg.get("type") == "snapshot" else None
     try:
-        asyncio.run(Collector(cfg).run(replay=replay, speed=speed, loop=a.loop, demo=a.demo))
-    except KeyboardInterrupt:
+        return asyncio.run(go())
+    except Exception:
+        return None
+
+
+def ask_quit(port: int) -> None:
+    async def go():
+        import websockets
+        async with websockets.connect(f"ws://127.0.0.1:{port}", open_timeout=2) as ws:
+            await ws.recv()
+            await ws.send(json.dumps({"type": "quit"}))
+            await asyncio.sleep(0.3)
+    try:
+        asyncio.run(go())
+    except Exception:
         pass
-    except OSError as e:
-        if not is_port_busy(e):
-            raise
-        logging.getLogger("collector").error("port busy: %s", e)
-        print(port_busy_text(e))
-        sys.exit(2)
 
 
 def is_port_busy(e: OSError) -> bool:

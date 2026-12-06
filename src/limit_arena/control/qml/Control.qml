@@ -42,6 +42,7 @@ Rectangle {
     // что показано на экране одним словом: live | winner | top3 | logo | blank | text | media | logos | item
     function shownKey(s) {
         var o = s.override || "";
+        if (o === "" && (s.origin === "queue" || s.origin === "main")) return "program";
         if (o === "") return "live";
         if (o === "item") return (s.view && s.view.mode === "slider") ? "logos" : "item";
         return o;
@@ -342,6 +343,7 @@ Rectangle {
         property string target: ""
         property string title: ""
         property bool now: false               // true — «Показать сейчас», false — «В очередь»
+        property bool tablesOnly: false        // «Таблицы…»: только выбрать и сразу показать, без очереди
         property int qHeat: 2
         property int qTime: 2
         property string mainWhat: "live"
@@ -355,8 +357,9 @@ Rectangle {
             if (it.what === "media") return "Медиа: " + (it.name || "");
             return it.title || it.what;
         }
+        function openTables(t, title) { openFor(t, title, null); tablesOnly = true; now = true; }
         function openFor(t, title, prog) {
-            target = t; progPop.title = title; now = false;
+            target = t; progPop.title = title; now = false; tablesOnly = false;
             queueModel.clear();
             var p = prog || {};
             var q = p.queue || [];
@@ -368,7 +371,7 @@ Rectangle {
             open();
         }
         function add(it) {
-            if (progPop.now) { control.showItem(target, JSON.stringify(it)); return; }
+            if (progPop.now) { control.showItem(target, JSON.stringify(it)); if (tablesOnly) close(); return; }
             queueModel.append({ js: JSON.stringify(it), title: titleFor(it), sec: "" });
         }
         function mainItem() {
@@ -398,12 +401,16 @@ Rectangle {
             ColumnLayout {
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 3
                 spacing: 10
-                Text { text: "ПРОГРАММА · " + progPop.title; color: root.ecru; font.family: root.head; font.pixelSize: 20 }
+                Text { text: (progPop.tablesOnly ? "ПОКАЗАТЬ СЕЙЧАС · " : "ПРОГРАММА · ") + progPop.title
+                       color: root.ecru; font.family: root.head; font.pixelSize: 20 }
                 RowLayout {
                     spacing: 8
-                    Pill { label: "В очередь"; active: !progPop.now; onClicked: progPop.now = false }
-                    Pill { label: "Показать сейчас"; active: progPop.now; onClicked: progPop.now = true }
+                    Pill { visible: !progPop.tablesOnly; label: "В очередь"; active: !progPop.now; onClicked: progPop.now = false }
+                    Pill { visible: !progPop.tablesOnly; label: "Показать сейчас"; active: progPop.now; onClicked: progPop.now = true }
+                    Text { visible: progPop.tablesOnly; color: root.muted; font.pixelSize: 13
+                           text: "Выберите — сразу на экран, до кнопки «Live». Очередь не меняется." }
                     Item { width: 12 }
+                    Pill { visible: progPop.tablesOnly; label: "Закрыть"; onClicked: progPop.close() }
                     Text { text: "Финал: Q"; color: root.muted; font.pixelSize: 13 }
                     SpinBox { from: 0; to: 8; value: progPop.qHeat; onValueModified: progPop.qHeat = value; implicitWidth: 100 }
                     Text { text: "q"; color: root.muted; font.pixelSize: 13 }
@@ -476,9 +483,10 @@ Rectangle {
                     }
                 }
             }
-            Rectangle { Layout.fillHeight: true; width: 1; color: root.line }
+            Rectangle { visible: !progPop.tablesOnly; Layout.fillHeight: true; width: 1; color: root.line }
             // ---- основной экран и очередь ----
             ColumnLayout {
+                visible: !progPop.tablesOnly
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 2
                 spacing: 10
                 Text { text: "ОСНОВНОЙ ЭКРАН"; color: root.muted; font.family: root.head; font.pixelSize: 16 }
@@ -632,7 +640,12 @@ Rectangle {
                 Pill { label: "Логотипы"; active: root.groupShown === "logos"; onClicked: root.guard(root.group, "logos", "") }
                 Pill { label: "Медиа…"; active: root.groupShown === "media"
                        onClicked: mediaPop.openFor("group:" + root.group, root.group || "все экраны") }
+                Pill { label: "Таблицы…"; onClicked: progPop.openTables("group:" + root.group, root.group || "все экраны") }
                 Pill { label: "Программа"; onClicked: progPop.openFor("group:" + root.group, root.group || "все экраны", null) }
+                Pill { label: "▶ Продолжить программу"
+                       visible: root.screens.some(function(x) { return (root.group === "" || x.group === root.group)
+                                                                && x.program && x.program.paused })
+                       onClicked: control.resume("group:" + root.group) }
                 Pill { label: "■ Стоп очереди"; danger: true
                        visible: root.screens.some(function(x) { return (root.group === "" || x.group === root.group)
                                                                 && x.program && x.program.queue && x.program.queue.length })
@@ -782,7 +795,7 @@ Rectangle {
                                         model: root.widgets
                                         Pill {
                                             label: modelData[1]
-                                            active: modelData[0] === "live" ? card.s.override === "" : card.s.override === modelData[0]
+                                            active: modelData[0] === "live" ? root.shownKey(card.s) === "live" : card.s.override === modelData[0]
                                             onClicked: control.show(card.s.addr, modelData[0], "")
                                         }
                                     }
@@ -790,7 +803,19 @@ Rectangle {
                                            onClicked: control.showLogos(card.s.addr) }
                                     Pill { label: "Медиа…"; active: card.s.override === "media"
                                            onClicked: mediaPop.openFor(card.s.addr, card.s.name) }
-                                    Pill {                                       // очередь идёт: пункт N из M, щелчок — остановить
+                                    Pill { label: "Таблицы…"; onClicked: progPop.openTables(card.s.addr, card.s.name) }
+                                Pill {                                       // показано «сейчас» (таблица, итоги) — снять
+                                    visible: card.s.origin === "pin"
+                                    active: true
+                                    label: "Показано сейчас  ✕"
+                                    onClicked: control.show(card.s.addr, "live", "")
+                                }
+                                Pill {                                       // Live нажат — программа ждёт
+                                    visible: !!(card.s.program && card.s.program.paused)
+                                    label: "Программа на паузе  ▶ Продолжить"
+                                    onClicked: control.resume(card.s.addr)
+                                }
+                                Pill {                                       // очередь идёт: пункт N из M, щелчок — остановить
                                     readonly property var pg: card.s.program || {}
                                     visible: !!(pg.queue && pg.queue.length)
                                     label: (card.s.origin === "queue" ? "Очередь " + (pg.pos + 1) + "/" + (pg.queue ? pg.queue.length : 0)

@@ -215,6 +215,13 @@ class Collector:
                     continue
                 if msg.get("type") == "snapshot":
                     await ws.send(self.snapshot_msg())
+                elif msg.get("type") == "quit":              # новый Сборщик на этом же ПК просит место
+                    peer = (ws.remote_address or ("",))[0]
+                    if peer in ("127.0.0.1", "::1"):
+                        log.warning("закрываюсь: на этом компьютере запущен новый Сборщик")
+                        self.store.close()
+                        import os
+                        asyncio.get_running_loop().call_later(0.2, os._exit, 0)
                 elif msg.get("type") == "profile":           # команда Контроллера: другое мероприятие
                     if not self.set_profile(str(msg.get("name") or "")):
                         await ws.send(self.snapshot_msg())

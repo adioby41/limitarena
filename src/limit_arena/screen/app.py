@@ -256,10 +256,15 @@ class ScreenApp:
                 self._model_for(self.program.pin["src"])
             self.model.command("live", "", now=time.time())
             log.info("controller: show item %s", (self.program.pin or {}).get("what"))
+        elif cmd == "resume":
+            self.program.paused = False
+            log.info("controller: программа продолжается")
         elif cmd == "show":
             w = str(msg.get("widget") or "live")
             log.info("controller: show %s", w)
             self.program.pin = None
+            if w == "live":                   # Live — живые результаты; программа ждёт «Продолжить»
+                self.program.paused = bool(self.program.queue) or self.program.main.get("what") != "live"
             self.model.command(w, str(msg.get("text") or ""), now=time.time())
         elif cmd == "profile":
             new = str(msg.get("name") or "")

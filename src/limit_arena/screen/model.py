@@ -345,7 +345,9 @@ class ScreenModel:
             if w == "winner":
                 first = rows[0]
                 return {**base, "mode": "winner", "eventName": name, "override": w, **first}
-            return {**base, "mode": "top3", "eventName": name, "rows": rows[:3], "override": w}
+            # при дележе мест — все, кто в тройке (две «3» и т. д.), Top3.qml пишет их в столбик
+            top = [r for r in rows if str(r.get("place", "")).isdigit() and int(r["place"]) <= 3] or rows[:3]
+            return {**base, "mode": "top3", "eventName": name, "rows": top, "override": w}
         if w == "text":
             return {**base, "mode": "text", "text": o.get("text", ""), "override": w}
         if w == "blank":

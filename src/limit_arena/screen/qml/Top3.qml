@@ -11,7 +11,18 @@ Item {
     readonly property var colors: ({ "1": "#F2C230", "2": "#D3D8DF", "3": "#D98A45" })
     readonly property var heights: ({ "1": 52, "2": 38, "3": 26 })
     // по порядку в списке (а не по номеру места): при дележе мест две «1» не встают в одну колонку
-    readonly property var slotX: [1, 0, 2]          // 1-й в центре, 2-й слева, 3-й справа
+    // группы по местам: при дележе (две «3», две «1») — одна тумба, фамилии столбиком
+    readonly property var groups: {
+        var g = [], by = {};
+        for (var i = 0; i < rows.length; i++) {
+            var p = String(rows[i].place);
+            if (!(p in by)) { by[p] = { pl: p, names: [], result: rows[i].result || "" }; g.push(by[p]); }
+            by[p].names.push(rows[i].surname || "");
+        }
+        g.sort(function(a, b) { return parseInt(a.pl) - parseInt(b.pl) });
+        return g.slice(0, 3);
+    }
+    readonly property var slotX: [1, 0, 2]          // 1-я группа в центре, 2-я слева, 3-я справа
     readonly property var delays: [700, 350, 0]
 
     FitText {
@@ -19,19 +30,29 @@ Item {
         text: (view.eventName || "").toUpperCase(); family: theme.font; size: 24 * u; maxWidth: 316 * u
     }
     Repeater {
-        model: w.rows
+        model: w.groups
         Item {
             id: col
-            readonly property string pl: String(modelData.place)
+            readonly property string pl: modelData.pl
+            readonly property int n: modelData.names.length
             readonly property real hh: [52, 38, 26][Math.min(index, 2)] * u
+            readonly property real fs: (n <= 1 ? 24 : (n === 2 ? 18 : 14)) * u
             x: (10 + w.slotX[Math.min(index, 2)] * 108) * u
             width: 100 * u; height: 168 * u
-            FitText {
+            Column {
                 id: nm
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: rs.top; anchors.bottomMargin: -2 * u
-                text: modelData.surname || ""; family: w.theme.font; size: 24 * u
-                maxWidth: 100 * u; fitWidth: true; opacity: 0
+                spacing: -col.fs * 0.22
+                opacity: 0
+                Repeater {
+                    model: modelData.names
+                    FitText {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: modelData; family: w.theme.font; size: col.fs
+                        maxWidth: 100 * u; fitWidth: true
+                    }
+                }
             }
             Text {
                 id: rs

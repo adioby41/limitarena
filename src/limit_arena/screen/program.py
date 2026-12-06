@@ -43,6 +43,7 @@ class Program:
         self.pos = 0
         self.started = None              # когда начался текущий пункт
         self.pin: dict | None = None     # «показать сейчас» из Контроллера — до «Live»
+        self.paused = False              # «Live» в Контроллере — программа на паузе, экран показывает live
 
     def set(self, main=None, items=None, loop=None) -> None:
         if main is not None:
@@ -52,10 +53,11 @@ class Program:
             self.pos, self.started = 0, None
         if loop is not None:
             self.loop = bool(loop)
+        self.paused = False              # сохранили программу — она снова работает
 
     def state(self) -> dict:
         return {"main": self.main, "queue": self.queue, "loop": self.loop,
-                "pos": self.pos if self.pos < len(self.queue) else -1, "pin": self.pin}
+                "pos": self.pos if self.pos < len(self.queue) else -1, "pin": self.pin, "paused": self.paused}
 
     def current(self, now: float, live_busy: bool, render) -> tuple[dict | None, str]:
         """(вид или None — показывать live, откуда: pin | queue | main | live).
@@ -64,7 +66,7 @@ class Program:
             v = render(self.pin)
             if v is not None:
                 return v, "pin"
-        if live_busy:
+        if live_busy or self.paused:
             if self.started is not None:          # пункт прерван — потом покажем его заново целиком
                 self.started = None
             return None, "live"

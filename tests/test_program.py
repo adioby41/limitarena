@@ -89,3 +89,15 @@ def test_high_jump_shows_last_nine_heights():
     assert [c["label"] for c in t["columns"] if c["kind"] == "attempt"] == hts[3:]
     early = t["rows"][1]                       # выбыла на 1.53 — в видимых высотах пусто, есть место и результат
     assert early["place"] == "2" and early["result"] == hts[0] and all(early[f"a{i}"] == "" for i in range(9))
+
+
+def test_live_pauses_program_until_resume():
+    p = Program({"what": "slider", "items": ["a.png"]}, [{"what": "text", "text": "A", "sec": 5}])
+    assert p.current(0, False, _render)[1] == "queue"
+    p.paused = True                                     # «Live» в Контроллере
+    assert p.current(1, False, _render) == (None, "live")
+    p.paused = False                                    # «Продолжить»
+    assert p.current(2, False, _render)[1] == "queue"
+    p.paused = True
+    p.set(items=[])                                     # сохранили программу — снова работает
+    assert not p.paused and p.current(3, False, _render)[1] == "main"
