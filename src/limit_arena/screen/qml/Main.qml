@@ -38,7 +38,7 @@ Item {
     // беговые дорожки — вираж стадиона на весь экран: дуги уходят за края и проходят под шапкой
     Canvas {
         id: lanes
-        visible: root.view && ["idle", "blank", "winner", "top3", "text", "media"].indexOf(root.view.mode) < 0
+        visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider"].indexOf(root.view.mode) < 0
         anchors.fill: parent
         renderStrategy: Canvas.Cooperative
         onWidthChanged: requestPaint()
@@ -67,14 +67,14 @@ Item {
         // ---- штрихи фона (чтобы чёрное поле не было пустым) ----
         // полоса шапки и лаймовая метка слева
         Rectangle {
-            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media"].indexOf(root.view.mode) < 0
+            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider"].indexOf(root.view.mode) < 0
             x: 0; y: 0; width: 336 * th.u; height: 32 * th.u
             gradient: Gradient { orientation: Gradient.Horizontal
                 GradientStop { position: 0; color: "#E61A1A1A" }
                 GradientStop { position: 1; color: "#B30A0A0A" } }
         }
         Rectangle {
-            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media"].indexOf(root.view.mode) < 0
+            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider"].indexOf(root.view.mode) < 0
             x: 0; y: 6 * th.u; width: 4 * th.u; height: 20 * th.u
             color: th.accent
         }
@@ -90,9 +90,17 @@ Item {
                 if (m === "text") return textCard;
                 if (m === "blank") return blank;
                 if (m === "media") return media;
+                if (m === "table" || m === "slider") return blank;
                 return idle;
             }
         }
+    }
+
+    // большой экран и логотипы — на всю площадь 16:9 (не в полосе 2:1)
+    Loader {
+        anchors.fill: parent
+        active: root.view && (root.view.mode === "table" || root.view.mode === "slider")
+        sourceComponent: root.view && root.view.mode === "slider" ? slider : table
     }
 
     // «нет связи» (ТЗ п. 7.5): последний кадр держится, таймеры скрыты
@@ -127,5 +135,7 @@ Item {
     Component { id: textCard; TextCard { view: root.view; theme: th } }
     Component { id: blank; Item {} }
     Component { id: media; Media { view: root.view; theme: th; muted: !root.interactive } }
+    Component { id: table; Table { view: root.view; theme: th } }
+    Component { id: slider; Slider { view: root.view; theme: th } }
     Component { id: idle; Idle { view: root.view; theme: th; compact: true } }
 }

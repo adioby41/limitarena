@@ -32,7 +32,7 @@ class ScreenApp:
                  monitor: str | None, geometry: tuple[int, int, int, int] | None,
                  background: str, preview: bool | None, demo: str | None,
                  control_port: int | None = None, ident=None, on_settings=None,
-                 cache_dir=None, schedule_items=None) -> None:
+                 cache_dir=None, schedule_items=None, program=None) -> None:
         self.app = app
         self.ident = ident or {}                    # {"id", "name", "group"} — для Контроллера
         self.on_settings = on_settings or (lambda **kw: None)
@@ -45,12 +45,22 @@ class ScreenApp:
         self.monitor = monitor
         self.geometry = geometry
         self.model = ScreenModel()
+        from .program import Program
+        from . import tables as _tables
+        self._tables = _tables
+        prog = program or {}
+        self.program = Program(prog.get("main"), prog.get("queue"), prog.get("loop", False))
+        self.sources: dict[str, ScreenModel] = {}         # другие Сборщики (для таблиц в очереди)
         self.sv = ScreenView()
         self.client = CollectorClient(url, demo=demo, control_port=control_port, cache_dir=cache_dir,
                                       info=lambda: {"id": self.ident.get("id", ""),
                                                     "name": self.ident.get("name", ""),
                                                     "group": self.ident.get("group", ""),
-                                                    "mode": self.mode, "schedule": self.schedule})
+                                                    "mode": self.mode, "schedule": self.schedule,
+                                                    "layout": self.layout})
+        for it in self.program.queue + [self.program.main]:
+            if it.get("src"):
+                self._model_for(it["src"])
         self.screen_id: str | None = None
         self._full_once = False
 
@@ -148,6 +158,14 @@ class ScreenApp:
                 msg = self.client.inbox.get_nowait()
             except queue.Empty:
                 break
+            src = msg.pop("_src", None) if isinstance(msg, dict) else None
+            if src:
+                m = self.sources.setdefault(src, ScreenModel())
+                if msg.get("type") == "_connected":
+                    m.connected = msg["value"]
+                else:
+                    m.apply(msg)
+                continue
             if msg.get("type") == "_connected":
                 self.model.connected = msg["value"]
             elif msg.get("type") == "_control":
@@ -156,10 +174,24 @@ class ScreenApp:
                 self.model.apply(msg)
             changed = True
         self._tick_schedule()
-        view = self.model.view(now=time.time())       # часы «встают» по таймауту и без новых кадров
+        now = time.time()
+        view = self.model.view(now=now)               # часы «встают» по таймауту и без новых кадров
+        origin = "live"
+        if not self.model.override:                   # Победитель/Топ-3/Текст… из Контроллера важнее программы
+            busy = self.model.attention(now)
+            pv, origin = self.program.current(now, busy, self._render)
+            if pv is not None:
+                view = {**pv, "connected": self.model.connected}
+            elif self.layout == "big" and view.get("mode") in ("start", "results"):
+                big = self._big_heat()                 # большой экран: забег целиком таблицей
+                if big is not None:
+                    view = {**big, "connected": self.model.connected}
         # Контроллеру — что показано сейчас (тот же кадр рисуется у него в предпросмотре)
         self.client.status = {"view": view, "connected": self.model.connected, "node": self.model.node,
-                              "kind": self.model.kind, "override": (self.model.override or {}).get("widget", "")}
+                              "kind": self.model.kind,
+                              "override": "item" if origin == "pin" else (self.model.override or {}).get("widget", ""),
+                              "origin": origin, "program": self.program.state(),
+                              "sources": sorted(self.sources)}
         if view.get("mode") != self.sv.get_data().get("mode"):
             log.info("screen shows: %s", view.get("mode"))
         self.sv.set_data(view)
@@ -167,13 +199,65 @@ class ScreenApp:
             state = "на связи" if self.model.connected else "нет связи со Сборщиком"
             self.pv.setTitle(f"LIMIT Экран — предпросмотр · {self.model.node or '—'} · {state}")
 
+    # ---------- программа: таблицы, слайдер, очередь ----------
+    def _model_for(self, src: str | None) -> ScreenModel | None:
+        if not src or src == self.client.url:
+            return self.model
+        if src not in self.sources:
+            self.sources[src] = ScreenModel()
+            self.client.add_source(src)
+        return self.sources[src]
+
+    def _render(self, it: dict) -> dict | None:
+        w = it.get("what")
+        if w == "live":
+            return None
+        if w == "logo":
+            return {"mode": "idle", "timeOfDay": ""}
+        if w == "blank":
+            return {"mode": "blank"}
+        if w == "text":
+            return {"mode": "text", "text": it.get("text", "")}
+        if w == "media":
+            name = it.get("name", "")
+            kind = "video" if name.lower().rsplit(".", 1)[-1] in ("mp4", "mov", "m4v", "webm", "avi", "mkv", "wmv") else "image"
+            return {"mode": "media", "media": name, "mediaKind": kind}
+        if w == "slider":
+            return {"mode": "slider", "items": it.get("items") or [], "sec": it.get("sec") or 6} if it.get("items") else None
+        v = self._tables.build(it, self._model_for(it.get("src")))
+        return v if v and v.get("rows") else None
+
+    def _big_heat(self) -> dict | None:
+        cur = (self.model.data or {}).get("current") or {}
+        k = cur.get("key")
+        if not k:
+            return None
+        return self._tables.heat_table(self.model, k[0], k[1], k[2])
+
     # ---------- команды Контроллера ----------
     def _control(self, msg: dict) -> None:
         cmd = msg.get("cmd")
-        if cmd == "show":
+        if cmd == "show" and msg.get("widget") == "item":
+            from .program import clean_item
+            self.program.pin = clean_item(msg.get("item"))
+            if self.program.pin and self.program.pin.get("src"):
+                self._model_for(self.program.pin["src"])
+            self.model.command("live", "", now=time.time())
+            log.info("controller: show item %s", (self.program.pin or {}).get("what"))
+        elif cmd == "show":
             w = str(msg.get("widget") or "live")
             log.info("controller: show %s", w)
+            self.program.pin = None
             self.model.command(w, str(msg.get("text") or ""), now=time.time())
+        elif cmd == "program":
+            self.program.set(msg.get("main"), msg.get("queue"), msg.get("loop"))
+            for it in self.program.queue + [self.program.main]:
+                if it.get("src"):
+                    self._model_for(it["src"])
+            self.on_settings(program={"main": self.program.main, "queue": self.program.queue,
+                                      "loop": self.program.loop})
+            log.info("program: main=%s, queue %d, loop=%s", self.program.main.get("what"),
+                     len(self.program.queue), self.program.loop)
         elif cmd == "name" and msg.get("name"):
             self.ident["name"] = str(msg["name"])[:40]
             self.on_settings(name=self.ident["name"])

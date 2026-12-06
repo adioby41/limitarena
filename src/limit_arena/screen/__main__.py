@@ -38,7 +38,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--mode", choices=["full", "led", "overlay", "window"], default="full")
     p.add_argument("--monitor", default=None, help="номер монитора (1, 2…) или часть его имени")
     p.add_argument("--geometry", type=parse_geometry, default=None, help="X,Y,W,H для led/overlay")
-    p.add_argument("--layout", choices=["auto", "standard", "compact"], default="auto")
+    p.add_argument("--layout", choices=["auto", "standard", "compact", "big"], default="auto",
+                   help="big — большой экран стадиона Full HD: забеги целиком таблицей")
     p.add_argument("--background", default="#000000")
     p.add_argument("--preview", dest="preview", action="store_true", default=None)
     p.add_argument("--no-preview", dest="preview", action="store_false")
@@ -94,7 +95,8 @@ def main(argv: list[str] | None = None) -> None:
     ScreenApp(app, url=collector, mode=a.mode, layout=a.layout, monitor=a.monitor,
               geometry=a.geometry, background=a.background, preview=a.preview, demo=a.demo,
               control_port=control_port, ident={"id": settings["id"], "name": name, "group": settings.get("group", "")},
-              on_settings=save, cache_dir=home / "cache", schedule_items=settings.get("schedule"))
+              on_settings=save, cache_dir=home / "cache", schedule_items=settings.get("schedule"),
+              program=settings.get("program"))
     sys.exit(app.exec())
 
 

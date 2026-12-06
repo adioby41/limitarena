@@ -1,0 +1,73 @@
+"""Программа вывода: основной экран, очередь, live важнее очереди; таблицы большого экрана."""
+from limit_arena.screen.model import ScreenModel
+from limit_arena.screen.program import Program
+from limit_arena.screen import tables as T
+
+
+def _render(it):
+    if it["what"] == "live":
+        return None
+    if it["what"] == "field" and it.get("event_no") == "none":
+        return None                                   # данных нет — пропуск
+    return {"mode": it["what"], "rows": [1] * int(it.get("n", 0)), "id": it.get("text", it["what"])}
+
+
+def test_queue_then_main_and_live_interrupts():
+    p = Program({"what": "slider", "items": ["a.png", "b.png"], "sec": 3},
+                [{"what": "text", "text": "A", "sec": 5}, {"what": "field", "event_no": "none"},
+                 {"what": "text", "text": "B", "sec": 5}])
+    v, o = p.current(0, False, _render)
+    assert o == "queue" and v["id"] == "A"
+    v, o = p.current(3, True, _render)                 # забег — live, очередь стоит
+    assert o == "live" and v is None
+    v, o = p.current(4, False, _render)                # А заново целиком
+    assert v["id"] == "A"
+    v, o = p.current(9.5, False, _render)              # пропустили пустой пункт — B
+    assert v["id"] == "B"
+    v, o = p.current(15, False, _render)               # очередь кончилась — основной экран
+    assert o == "main" and v["mode"] == "slider"
+
+
+def test_loop_and_pin_and_live_main():
+    p = Program({"what": "live"}, [{"what": "text", "text": "A", "sec": 2}, {"what": "text", "text": "B", "sec": 2}], loop=True)
+    assert p.current(0, False, _render)[0]["id"] == "A"
+    assert p.current(2.5, False, _render)[0]["id"] == "B"
+    assert p.current(5, False, _render)[0]["id"] == "A"   # по кругу
+    p.pin = {"what": "text", "text": "PIN"}
+    assert p.current(6, True, _render)[1] == "pin"         # «показать сейчас» — даже во время забега
+    p.pin = None
+    p.set(items=[])
+    assert p.current(7, False, _render) == (None, "live")
+
+
+def test_table_duration_by_pages():
+    p = Program(None, [{"what": "summary"}])
+    assert p._duration({"what": "summary"}, {"mode": "table", "rows": [0] * 25}) == 3 * 8 + 1
+
+
+def _run_model():
+    m = ScreenModel()
+    m.kind = "finish"
+    m.data = {"heats": [], "events": []}
+    times = {1: ["47.10", "47.90", "48.50", "49.00"], 2: ["47.50", "48.00", "48.20", "50.00"]}
+    for h, ts in times.items():
+        lines = [{"place": str(i + 1), "lane": str(i + 3), "bib": f"{h}{i}", "name": f"Имя{h}{i} ФАМИЛИЯ{h}{i}",
+                  "team": "Минская", "time": t} for i, t in enumerate(ts)]
+        lines.append({"place": "", "lane": "8", "bib": f"{h}9", "name": f"Сошёл ДНФ{h}", "team": "",
+                      "time": "", "status_text": "DNF"})
+        m.data["heats"].append({"event_no": "5", "round": "1", "heat": str(h), "kind": "results",
+                                "name": "Бег 400 м · Мужчины", "wind": "", "official": 1, "lines": lines})
+    return m
+
+
+def test_round_summary_and_final_lineup():
+    m = _run_model()
+    s = T.round_summary(m, "5", "1")
+    assert [r["result"] for r in s["rows"][:3]] == ["47.10", "47.50", "47.90"]
+    assert s["rows"][-1]["result"] == "DNF" and s["rows"][-1]["place"] == ""
+    f = T.final_lineup(m, "5", "1", 2, 2)
+    got = [(r["surname"], r["mark"]) for r in f["rows"]]
+    assert got == [("ФАМИЛИЯ10", "Q"), ("ФАМИЛИЯ20", "Q"), ("ФАМИЛИЯ11", "Q"), ("ФАМИЛИЯ21", "Q"),
+                   ("ФАМИЛИЯ22", "q"), ("ФАМИЛИЯ12", "q")]
+    assert [c["key"] for c in T.heat_table(m, "5", "1", "2")["columns"]][:2] == ["place", "lane"]
+    assert T.catalog(m)[0]["heats"] == ["1", "2"]

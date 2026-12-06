@@ -44,6 +44,10 @@ class ControlCore:
         self.loop: asyncio.AbstractEventLoop | None = None
         self.version = 0                          # растёт при любом изменении — окну пора перерисоваться
         self._thread: threading.Thread | None = None
+        # Сборщики: Контроллер сам читает их данные — каталог видов и забегов для таблиц и очереди
+        self.col_models: dict = {}                # url -> ScreenModel
+        self._col_tasks: dict[str, asyncio.Task] = {}
+        self.manual_collectors: set[str] = set()
 
     # ---------- запуск ----------
     def start_media_server(self) -> None:
@@ -68,6 +72,8 @@ class ControlCore:
         dst = self.media_dir / src.name
         if src.resolve() != dst.resolve():
             shutil.copy2(src, dst)
+        for addr in list(self._ws):                   # новый файл — сразу на все экраны
+            self.send_media(addr, dst.name, fetch_only=True)
         return dst.name
 
     MEDIA_EXT = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv", ".wmv")
@@ -114,7 +120,70 @@ class ControlCore:
             log.warning("автопоиск недоступен (порт %d занят?): %s", self.listener.port, e)
         while True:
             self._sync_connections()
+            self._sync_collectors()
             await asyncio.sleep(0.5)
+
+    # ---------- Сборщики: каталог для таблиц ----------
+    def _sync_collectors(self) -> None:
+        urls = {c["url"] for c in self.collectors()} | self.manual_collectors
+        for u in urls:
+            if u not in self._col_tasks or self._col_tasks[u].done():
+                self._col_tasks[u] = asyncio.ensure_future(self._collector_loop(u))
+
+    async def _collector_loop(self, url: str) -> None:
+        from ..screen.model import ScreenModel
+        m = self.col_models.setdefault(url, ScreenModel())
+        while True:
+            try:
+                async with websockets.connect(url, open_timeout=3, max_size=8 * 1024 * 1024) as ws:
+                    m.connected = True
+                    async for raw in ws:
+                        try:
+                            m.apply(json.loads(raw))
+                        except ValueError:
+                            continue
+                        self.version += 1
+            except (OSError, asyncio.TimeoutError, websockets.exceptions.WebSocketException) as e:
+                log.debug("collector %s: %s", url, e)
+            m.connected = False
+            await asyncio.sleep(RECONNECT_SEC)
+            if url not in {c["url"] for c in self.collectors()} | self.manual_collectors:
+                self.col_models.pop(url, None)
+                self.version += 1
+                return
+
+    def catalog(self) -> list[dict]:
+        """[{url, name, kind, events: [{event_no, round, name, heats, results}]}] — что можно вывести."""
+        from ..screen.tables import catalog
+        names = {c["url"]: c["name"] for c in self.collectors()}
+        out = []
+        for url, m in sorted(self.col_models.items()):
+            if not m.kind:
+                continue
+            out.append({"url": url, "name": names.get(url) or m.node or url, "kind": m.kind,
+                        "events": catalog(m)})
+        return out
+
+    # ---------- программа экрана ----------
+    def show_item(self, addr: str, item: dict) -> None:
+        if item.get("what") == "media" and item.get("name"):
+            self.send_media(addr, item["name"], fetch_only=True)
+        for n in item.get("items") or []:
+            self.send_media(addr, n, fetch_only=True)
+        self.send(addr, {"cmd": "show", "widget": "item", "item": item})
+
+    def set_program(self, addr: str, main: dict, queue: list, loop: bool) -> None:
+        for it in [main] + list(queue):
+            if it.get("what") == "media" and it.get("name"):
+                self.send_media(addr, it["name"], fetch_only=True)
+            for n in it.get("items") or []:
+                self.send_media(addr, n, fetch_only=True)
+        self.send(addr, {"cmd": "program", "main": main, "queue": queue, "loop": loop})
+
+    def prefetch(self, addr: str) -> None:
+        """Все картинки и видео библиотеки — заранее на экран, чтобы показ шёл без задержки."""
+        for n in self.media_files():
+            self.send_media(addr, n, fetch_only=True)
 
     # ---------- кто в сети ----------
     def _wanted(self) -> dict[str, dict]:
@@ -145,6 +214,7 @@ class ControlCore:
                 async with websockets.connect(url, open_timeout=3, max_size=4 * 1024 * 1024) as ws:
                     self._ws[addr] = ws
                     log.info("screen %s connected", addr)
+                    self.prefetch(addr)
                     async for raw in ws:
                         try:
                             msg = json.loads(raw)

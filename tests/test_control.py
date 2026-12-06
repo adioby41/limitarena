@@ -122,3 +122,32 @@ def test_controller_sends_media_and_schedule(tmp_path):
     core.set_schedule(addr, [{"at": "12:00", "widget": "text", "text": "Перерыв", "name": ""}])
     assert wait(lambda: any(m.get("cmd") == "schedule" for m in drain())
                 and any(m.get("cmd") == "group" and m.get("group") == "Сектора" for m in got))
+
+
+def test_program_and_prefetch_reach_screen(tmp_path):
+    disc = free_udp_port()
+    cache = tmp_path / "cache"
+    md = tmp_path / "media"
+    md.mkdir()
+    (md / "Спонсор.png").write_bytes(b"\x89PNG" + b"1" * 500)
+    scr = CollectorClient("ws://127.0.0.1:9", control_port=0, discovery_port=disc, cache_dir=cache,
+                          info=lambda: {"id": "s3", "name": "Большой", "mode": "full"})
+    scr.status = {"view": {"mode": "idle"}, "connected": False}
+    scr.start()
+    assert wait(lambda: scr.control_port not in (0, None))
+    core = ControlCore(discovery_port=disc, media_dir=md, media_port=0)
+    core.start_media_server()
+    core.start_thread()
+    addr = core.add_manual(f"127.0.0.1:{scr.control_port}")
+    assert wait(lambda: (cache / "Спонсор.png").exists(), 8)          # заранее, без команды показа
+    core.set_program(addr, {"what": "slider", "items": ["Спонсор.png"], "sec": 5},
+                     [{"what": "summary", "src": "ws://127.0.0.1:8092", "event_no": "5", "round": "1"}], True)
+    got = []
+
+    def drain():
+        while not scr.inbox.empty():
+            m = scr.inbox.get_nowait()
+            if m.get("type") == "_control":
+                got.append(m)
+        return got
+    assert wait(lambda: any(m.get("cmd") == "program" and m["queue"][0]["what"] == "summary" for m in drain()))

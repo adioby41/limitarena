@@ -127,7 +127,8 @@ class ScreenModel:
     heat_at: float = 0.0                   # когда пришёл последний забег
     clock_started_at: float = 0.0          # первый кадр идущего времени после паузы
     message_at: float = 0.0
-    _winner_seen: dict = field(default_factory=dict)   # забег -> когда появился победитель
+    _winner_seen: dict = field(default_factory=dict)
+    card_at: float = 0.0   # забег -> когда появился победитель
     # команда Контроллера поверх live: winner / top3 / blank / text / logo (ТЗ п. 6.6, 6.10)
     override: dict | None = None
 
@@ -159,6 +160,7 @@ class ScreenModel:
         t = it.get("type")
         if t == "card":
             d["card"] = it
+            self.card_at = now
         elif t == "current":
             k = it.get("key") or ["", "", ""]
             self._roster_put(k[0], k[1], it.get("bib"), it.get("name"), it.get("team"), it.get("place"), None)
@@ -359,6 +361,27 @@ class ScreenModel:
             return self._clock_running(self.data.get("timer") or {}, now)
         card = self.data.get("card") or {}
         return card.get("slot") == "timer" and bool((card.get("timer") or {}).get("active"))
+
+    START_HOLD_SEC = 60.0      # стартовый на большом экране держится, потом снова очередь
+    RESULT_HOLD_SEC = 30.0     # результаты забега — столько, потом очередь
+    CARD_HOLD_SEC = 20.0       # сектор: спортсмен вызван / результат попытки
+
+    def attention(self, now: float | None = None) -> bool:
+        """Живое событие, ради которого очередь программы встаёт: забег, свежие результаты
+        или стартовый, попытка в секторе."""
+        now = time.time() if now is None else now
+        if not self.connected:
+            return False
+        if self.live_busy(now):
+            return True
+        if self.kind == "finish":
+            mode = self._finish_view(now).get("mode")
+            if mode in ("clock", "finish", "chase"):
+                return True
+            cur = self.data.get("current") or {}
+            hold = self.START_HOLD_SEC if cur.get("kind") == "start" else self.RESULT_HOLD_SEC
+            return bool(cur) and now - self.heat_at < hold
+        return bool(self.data.get("card")) and now - self.card_at < self.CARD_HOLD_SEC
 
     # ---------- что рисовать ----------
     def view(self, now: float | None = None) -> dict:

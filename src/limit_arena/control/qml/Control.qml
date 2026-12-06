@@ -21,6 +21,8 @@ Rectangle {
     readonly property var collectors: (control && control.collectors) || []
     readonly property var groups: (control && control.groups) || []
     readonly property var mediaFiles: (control && control.media) || []
+    readonly property var catalog: (control && control.catalog) || []
+    readonly property var images: mediaFiles.filter(function(n) { return !/\.(mp4|mov|m4v|webm|avi|mkv|wmv)$/i.test(n) })
     readonly property var widgets: [["live", "Live"], ["winner", "Победитель"], ["top3", "Топ-3"],
                                     ["logo", "Логотип"], ["blank", "Пусто"]]
     readonly property var schedWidgets: [["live", "Live"], ["logo", "Логотип"], ["blank", "Пусто"], ["text", "Текст"],
@@ -199,6 +201,212 @@ Rectangle {
         }
     }
 
+
+    // ---------- программа экрана: основной экран + очередь; таблицы для большого экрана ----------
+    ListModel { id: queueModel }      // строки: js (пункт JSON), title, sec
+    Popup {
+        id: progPop
+        objectName: "progPop"
+        property string target: ""
+        property string title: ""
+        property bool now: false               // true — «Показать сейчас», false — «В очередь»
+        property int qHeat: 2
+        property int qTime: 2
+        property string mainWhat: "live"
+        property string mainName: ""
+        property string mainText: ""
+        property bool loop: false
+        function titleFor(it) {
+            var n = { "live": "Live", "logo": "Логотип", "blank": "Пусто", "slider": "Логотипы (слайдер)" };
+            if (n[it.what]) return n[it.what];
+            if (it.what === "text") return "Текст: " + (it.text || "");
+            if (it.what === "media") return "Медиа: " + (it.name || "");
+            return it.title || it.what;
+        }
+        function openFor(t, title, prog) {
+            target = t; progPop.title = title; now = false;
+            queueModel.clear();
+            var p = prog || {};
+            var q = p.queue || [];
+            for (var i = 0; i < q.length; i++)
+                queueModel.append({ js: JSON.stringify(q[i]), title: titleFor(q[i]), sec: q[i].sec ? String(q[i].sec) : "" });
+            var m = p.main || { what: "live" };
+            mainWhat = m.what || "live"; mainName = m.name || ""; mainText = m.text || "";
+            loop = !!p.loop;
+            open();
+        }
+        function add(it) {
+            if (progPop.now) { control.showItem(target, JSON.stringify(it)); return; }
+            queueModel.append({ js: JSON.stringify(it), title: titleFor(it), sec: "" });
+        }
+        function mainItem() {
+            if (mainWhat === "slider") return { what: "slider", items: root.images, sec: 6 };
+            if (mainWhat === "media") return { what: "media", name: mainName };
+            if (mainWhat === "text") return { what: "text", text: mainText };
+            return { what: mainWhat };
+        }
+        function save() {
+            var q = [];
+            for (var i = 0; i < queueModel.count; i++) {
+                var r = queueModel.get(i), it = JSON.parse(r.js);
+                var sec = parseFloat(r.sec);
+                if (sec > 0) it.sec = sec; else delete it.sec;
+                q.push(it);
+            }
+            control.setProgram(target, JSON.stringify(mainItem()), JSON.stringify(q), loop);
+            close();
+        }
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(root.width - 60, 1240); height: Math.min(root.height - 60, 820)
+        modal: true; padding: 20
+        background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
+        RowLayout {
+            anchors.fill: parent; spacing: 20
+            // ---- что можно вывести ----
+            ColumnLayout {
+                Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 3
+                spacing: 10
+                Text { text: "ПРОГРАММА · " + progPop.title; color: root.ecru; font.family: root.head; font.pixelSize: 20 }
+                RowLayout {
+                    spacing: 8
+                    Pill { label: "В очередь"; active: !progPop.now; onClicked: progPop.now = false }
+                    Pill { label: "Показать сейчас"; active: progPop.now; onClicked: progPop.now = true }
+                    Item { width: 12 }
+                    Text { text: "Финал: Q"; color: root.muted; font.pixelSize: 13 }
+                    SpinBox { from: 0; to: 8; value: progPop.qHeat; onValueModified: progPop.qHeat = value; implicitWidth: 100 }
+                    Text { text: "q"; color: root.muted; font.pixelSize: 13 }
+                    SpinBox { from: 0; to: 8; value: progPop.qTime; onValueModified: progPop.qTime = value; implicitWidth: 100 }
+                }
+                Flow {
+                    Layout.fillWidth: true; spacing: 8
+                    Pill { label: "Логотипы (слайдер)"; onClicked: if (root.images.length) progPop.add({ what: "slider", items: root.images, sec: 6 }) }
+                    Pill { label: "Логотип"; onClicked: progPop.add({ what: "logo" }) }
+                    Pill { label: "Пусто"; onClicked: progPop.add({ what: "blank" }) }
+                    DarkCombo {
+                        width: 220
+                        model: root.mediaFiles
+                        displayText: "Картинка / видео…"
+                        onActivated: function(i) { progPop.add({ what: "media", name: root.mediaFiles[i] }) }
+                    }
+                    Field { id: qText; width: 220; placeholderText: "Текст"; onAccepted: qTextBtn.clicked() }
+                    Pill { id: qTextBtn; label: "+ Текст"; onClicked: if (qText.text) { progPop.add({ what: "text", text: qText.text }); qText.text = "" } }
+                }
+                Text { visible: root.catalog.length === 0; color: root.muted; font.pixelSize: 13; wrapMode: Text.WordWrap
+                       Layout.fillWidth: true
+                       text: "Сборщиков с данными пока нет. Таблицы забегов и итоги секторов появятся здесь, когда Сборщики в сети получат данные из Lynx." }
+                ScrollView {
+                    Layout.fillWidth: true; Layout.fillHeight: true; clip: true
+                    contentWidth: availableWidth
+                    Column {
+                        width: parent.width; spacing: 14
+                        Repeater {
+                            model: root.catalog
+                            Column {
+                                id: colCat
+                                width: parent.width; spacing: 6
+                                readonly property var c: modelData
+                                Text { text: (c.kind === "finish" ? "ФОТОФИНИШ · " : "СЕКТОР · ") + c.name
+                                       color: root.lime; font.family: root.head; font.pixelSize: 16 }
+                                Repeater {
+                                    model: colCat.c.events
+                                    Rectangle {
+                                        width: colCat.width; height: evFlow.implicitHeight + 16; radius: 10; color: "#16181A"
+                                        readonly property var e: modelData
+                                        readonly property string ttl: e.name + (colCat.c.kind === "finish"
+                                                                              ? (e.round === "3" ? " · финал" : (e.round === "2" ? " · полуфинал" : " · забеги")) : "")
+                                        Flow {
+                                            id: evFlow
+                                            x: 10; y: 8; width: parent.width - 20; spacing: 6
+                                            Text { text: parent.parent.ttl; color: root.ecru; font.pixelSize: 14; height: 30
+                                                   verticalAlignment: Text.AlignVCenter; rightPadding: 8 }
+                                            Repeater {
+                                                model: colCat.c.kind === "finish" ? parent.parent.e.heats : []
+                                                Pill { height: 30; label: "Забег " + modelData
+                                                       onClicked: progPop.add({ what: "heat", src: colCat.c.url, event_no: evFlow.parent.e.event_no,
+                                                                                round: evFlow.parent.e.round, heat: modelData,
+                                                                                title: evFlow.parent.ttl + " · забег " + modelData }) }
+                                            }
+                                            Pill { visible: colCat.c.kind === "finish" && parent.parent.e.heats.length > 1; height: 30; label: "Общая таблица"
+                                                   onClicked: progPop.add({ what: "summary", src: colCat.c.url, event_no: evFlow.parent.e.event_no,
+                                                                            round: evFlow.parent.e.round, title: evFlow.parent.ttl + " · общая таблица" }) }
+                                            Pill { visible: colCat.c.kind === "finish" && parent.parent.e.round !== "3"; height: 30; label: "Состав финала"
+                                                   onClicked: progPop.add({ what: "final", src: colCat.c.url, event_no: evFlow.parent.e.event_no,
+                                                                            round: evFlow.parent.e.round, q: progPop.qHeat, qt: progPop.qTime,
+                                                                            title: evFlow.parent.e.name + " · состав финала (Q" + progPop.qHeat + " q" + progPop.qTime + ")" }) }
+                                            Pill { visible: colCat.c.kind !== "finish"; height: 30; label: "Итоги"
+                                                   onClicked: progPop.add({ what: "field", src: colCat.c.url, event_no: evFlow.parent.e.event_no,
+                                                                            round: evFlow.parent.e.round, title: evFlow.parent.e.name + " · итоги" }) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { Layout.fillHeight: true; width: 1; color: root.line }
+            // ---- основной экран и очередь ----
+            ColumnLayout {
+                Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 2
+                spacing: 10
+                Text { text: "ОСНОВНОЙ ЭКРАН"; color: root.muted; font.family: root.head; font.pixelSize: 16 }
+                Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 12
+                       text: "Включается, когда очередь закончилась или пуста. Забег, свежие результаты и стартовый, попытка в секторе всегда важнее очереди." }
+                RowLayout {
+                    DarkCombo {
+                        Layout.preferredWidth: 230
+                        readonly property var opts: [["live", "Live (результаты)"], ["slider", "Логотипы (слайдер)"], ["logo", "Логотип"],
+                                                     ["media", "Картинка / видео"], ["text", "Текст"], ["blank", "Пусто"]]
+                        model: opts.map(function(o) { return o[1] })
+                        currentIndex: Math.max(0, opts.findIndex(function(o) { return o[0] === progPop.mainWhat }))
+                        onActivated: function(i) { progPop.mainWhat = opts[i][0] }
+                    }
+                    DarkCombo {
+                        visible: progPop.mainWhat === "media"; Layout.fillWidth: true
+                        model: root.mediaFiles
+                        displayText: progPop.mainName || "выберите файл"
+                        onActivated: function(i) { progPop.mainName = root.mediaFiles[i] }
+                    }
+                    Field { visible: progPop.mainWhat === "text"; Layout.fillWidth: true; text: progPop.mainText
+                            placeholderText: "Текст"; onTextEdited: progPop.mainText = text }
+                    Item { visible: progPop.mainWhat !== "media" && progPop.mainWhat !== "text"; Layout.fillWidth: true }
+                }
+                RowLayout {
+                    Text { text: "ОЧЕРЕДЬ · " + queueModel.count; color: root.muted; font.family: root.head; font.pixelSize: 16 }
+                    Item { Layout.fillWidth: true }
+                    Pill { label: "По кругу"; active: progPop.loop; onClicked: progPop.loop = !progPop.loop }
+                }
+                Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 12
+                       text: "Сек — сколько держать пункт; пусто — таблица все свои страницы (по 8 с), остальное 12 с." }
+                ListView {
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    clip: true; spacing: 6
+                    model: queueModel
+                    delegate: RowLayout {
+                        id: qr
+                        readonly property int ri: index
+                        readonly property string rt: model.title
+                        readonly property string rs: model.sec
+                        width: ListView.view.width; spacing: 6
+                        Text { text: (qr.ri + 1) + "."; color: root.muted; font.pixelSize: 13; Layout.preferredWidth: 22 }
+                        Text { text: qr.rt; color: root.ecru; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideRight }
+                        Field { Layout.preferredWidth: 60; placeholderText: "сек"; text: qr.rs
+                                onTextEdited: queueModel.setProperty(qr.ri, "sec", text) }
+                        Pill { label: "↑"; width: 40; onClicked: if (qr.ri > 0) queueModel.move(qr.ri, qr.ri - 1, 1) }
+                        Pill { label: "↓"; width: 40; onClicked: if (qr.ri < queueModel.count - 1) queueModel.move(qr.ri, qr.ri + 1, 1) }
+                        Pill { label: "✕"; width: 40; danger: true; onClicked: queueModel.remove(qr.ri) }
+                    }
+                }
+                RowLayout {
+                    Pill { label: "Очистить"; danger: true; onClicked: queueModel.clear() }
+                    Item { Layout.fillWidth: true }
+                    Pill { label: "Отмена"; onClicked: progPop.close() }
+                    Pill { label: "Сохранить"; active: true; onClicked: progPop.save() }
+                }
+            }
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 24
@@ -251,7 +459,9 @@ Rectangle {
                     model: root.widgets
                     Pill { label: modelData[1]; onClicked: control.showGroup(root.group, modelData[0], "") }
                 }
+                Pill { label: "Логотипы"; onClicked: control.showLogos("group:" + root.group) }
                 Pill { label: "Медиа…"; onClicked: mediaPop.openFor("group:" + root.group, root.group || "все экраны") }
+                Pill { label: "Программа"; onClicked: progPop.openFor("group:" + root.group, root.group || "все экраны", null) }
                 Pill { label: "Расписание"; onClicked: schedPop.openFor("group:" + root.group, root.group || "все экраны", []) }
                 Item { width: 6 }
                 Field {
@@ -393,8 +603,13 @@ Rectangle {
                                         onClicked: control.show(card.s.addr, modelData[0], "")
                                     }
                                 }
+                                Pill { label: "Логотипы"; active: card.s.override === "item" && card.s.view && card.s.view.mode === "slider"
+                                       onClicked: control.showLogos(card.s.addr) }
                                 Pill { label: "Медиа…"; active: card.s.override === "media"
                                        onClicked: mediaPop.openFor(card.s.addr, card.s.name) }
+                                Pill { label: "Программа" + ((card.s.program && card.s.program.queue.length) ? " · " + card.s.program.queue.length : "")
+                                       active: card.s.origin === "queue" || card.s.origin === "main" || (card.s.override === "item" && !(card.s.view && card.s.view.mode === "slider"))
+                                       onClicked: progPop.openFor(card.s.addr, card.s.name, card.s.program) }
                                 Pill { label: "Расписание" + ((card.s.schedule || []).length ? " · " + card.s.schedule.length : "")
                                        onClicked: schedPop.openFor(card.s.addr, card.s.name, card.s.schedule) }
                             }

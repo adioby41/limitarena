@@ -26,6 +26,7 @@ class ControlBridge(QObject):
         self._screens: list = []
         self._collectors: list = []
         self._media: list = []
+        self._catalog: list = []
         self._seen = (-1, None)
         self.timer = QTimer(interval=250, timeout=self._poll)
         self.timer.start()
@@ -40,6 +41,7 @@ class ControlBridge(QObject):
         self._screens = [self._export(s) for s in self.core.snapshot()]
         self._collectors = cols
         self._media = media
+        self._catalog = self.core.catalog()
         self.changed.emit()
 
     @staticmethod
@@ -49,7 +51,9 @@ class ControlBridge(QObject):
                 "connected": bool(s.get("connected")), "node": s.get("node", ""),
                 "kind": s.get("kind", ""), "mode": s.get("mode", ""),
                 "override": s.get("override", ""), "view": s.get("view") or {"mode": "idle"},
-                "group": s.get("group", ""), "schedule": s.get("schedule") or []}
+                "group": s.get("group", ""), "schedule": s.get("schedule") or [],
+                "program": s.get("program") or {"main": {"what": "live"}, "queue": [], "loop": False, "pos": -1},
+                "origin": s.get("origin", ""), "layout": s.get("layout", "")}
 
     def get_screens(self):
         return self._screens
@@ -64,6 +68,40 @@ class ControlBridge(QObject):
         return self._media
 
     media = Property("QVariant", get_media, notify=changed)
+
+    def get_catalog(self):
+        return self._catalog
+
+    catalog = Property("QVariant", get_catalog, notify=changed)
+
+    def _targets(self, target: str) -> list[str]:
+        """адрес экрана или "group:<имя>" ("group:" — все экраны)"""
+        return self.core.targets(target[6:]) if target.startswith("group:") else [target]
+
+    # ---- таблицы, слайдер, программа ----
+    @Slot(str, str)
+    def showItem(self, target: str, item_json: str) -> None:
+        from ..screen.program import clean_item
+        it = clean_item(json.loads(item_json or "{}"))
+        if it:
+            for a in self._targets(target):
+                self.core.show_item(a, it)
+
+    @Slot(str)
+    def showLogos(self, target: str) -> None:
+        imgs = [n for n in self.core.media_files() if not n.lower().endswith(
+            (".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv", ".wmv"))]
+        if imgs:
+            for a in self._targets(target):
+                self.core.show_item(a, {"what": "slider", "items": imgs, "sec": 6})
+
+    @Slot(str, str, str, bool)
+    def setProgram(self, target: str, main_json: str, queue_json: str, loop: bool) -> None:
+        from ..screen.program import clean_item
+        main = clean_item(json.loads(main_json or "{}")) or {"what": "live"}
+        queue = [x for x in (clean_item(i) for i in json.loads(queue_json or "[]")) if x]
+        for a in self._targets(target):
+            self.core.set_program(a, main, queue, loop)
     screens = Property("QVariant", get_screens, notify=changed)
     collectors = Property("QVariant", get_collectors, notify=changed)
     groups = Property("QVariant", get_groups, notify=changed)

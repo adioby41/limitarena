@@ -13,6 +13,8 @@
   {"cmd": "media", "name": "файл", "port": 8096, "size": N}  — скачать у Контроллера и показать
   {"cmd": "fetch", ...}                         — только скачать (для расписания)
   {"cmd": "schedule", "items": [...]}           — расписание вывода (schedule.py)
+  {"cmd": "program", "main": {...}, "queue": [...], "loop": bool} — основной экран и очередь (program.py)
+  {"cmd": "show", "widget": "item", "item": {...}}  — показать пункт сейчас (таблица, слайдер) до «Live»
 """
 from __future__ import annotations
 
@@ -42,6 +44,8 @@ class CollectorClient:
         self.info = info or (lambda: {})          # что объявлять в сети (id, name…)
         self.status: dict = {}                    # последнее состояние экрана — ставит окно Qt
         self._ws = None
+        self._loop = None
+        self.sources: set = set()                 # доп. Сборщики для очереди большого экрана
         self._thread = threading.Thread(target=self._run, name="collector-client", daemon=True)
 
     def start(self) -> None:
@@ -50,7 +54,37 @@ class CollectorClient:
     def _run(self) -> None:
         asyncio.run(self._main())
 
+    def add_source(self, url: str) -> None:
+        """Подписаться ещё на один Сборщик (сектор для итогов технических видов и т. п.).
+        Его сообщения идут в ту же очередь с пометкой "_src"."""
+        if not url or url == self.url or url in self.sources:
+            return
+        self.sources.add(url)
+        if self._loop is not None:
+            asyncio.run_coroutine_threadsafe(self._source_loop(url), self._loop)
+
+    async def _source_loop(self, url: str) -> None:
+        while url in self.sources:
+            try:
+                async with websockets.connect(url, open_timeout=3, max_size=8 * 1024 * 1024) as ws:
+                    log.info("source connected: %s", url)
+                    self.inbox.put({"type": "_connected", "value": True, "_src": url})
+                    async for raw in ws:
+                        try:
+                            m = json.loads(raw)
+                        except ValueError:
+                            continue
+                        m["_src"] = url
+                        self.inbox.put(m)
+            except (OSError, asyncio.TimeoutError, websockets.exceptions.WebSocketException) as e:
+                log.debug("source %s: %s", url, e)
+            self.inbox.put({"type": "_connected", "value": False, "_src": url})
+            await asyncio.sleep(RECONNECT_SEC)
+
     async def _main(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        for u in list(self.sources):
+            self._loop.create_task(self._source_loop(u))
         if self.demo:
             self.url = await self._start_demo(self.demo)
         if self.control_port is not None:
@@ -126,7 +160,7 @@ class CollectorClient:
             self.inbox.put({"type": "_control", "cmd": "collector", "url": self.url})
             if self._ws is not None:
                 await self._ws.close()             # цикл переподключится уже к новому адресу
-        elif cmd in ("show", "name", "group", "schedule"):
+        elif cmd in ("show", "name", "group", "schedule", "program"):
             self.inbox.put({"type": "_control", **msg})
 
     def _status_json(self) -> str:
