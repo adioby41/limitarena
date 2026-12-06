@@ -85,6 +85,30 @@ def event_title(name: str | None) -> str:
     return _GROUP.sub(r" · \1", n)
 
 
+_TIME = re.compile(r"^(?:(\d+):)?(\d+)\.(\d{3,})$")
+
+
+def time_hundredths(t: str | None) -> str:
+    """Время с тысячными -> сотые, округление вверх (правила WA): 2.011 -> 2.02, 56.441 -> 56.45.
+    Тысячные FinishLynx показывает только чтобы развести равных; на табло — сотые."""
+    s = (t or "").strip()
+    m = _TIME.match(s)
+    if not m:
+        return s
+    mins, secs, frac = m.group(1), int(m.group(2)), m.group(3)
+    hund = int(frac[:2]) + (1 if int(frac[2:] or 0) > 0 else 0)
+    if hund >= 100:
+        hund -= 100
+        secs += 1
+    if mins is not None:
+        mm = int(mins)
+        if secs >= 60:
+            secs -= 60
+            mm += 1
+        return f"{mm}:{secs:02d}.{hund:02d}"
+    return f"{secs}.{hund:02d}"
+
+
 def mark_value(mark: str | None) -> float | None:
     return _float(mark) if mark and mark not in ("X", "-") else None
 
@@ -288,7 +312,7 @@ class ScreenModel:
             rt = _float(l.get("reaction"))
             rows.append({"place": l.get("place") or "", "lane": l.get("lane") or "",
                          "bib": l.get("bib") or "", "name": l.get("name") or "",
-                         "team": l.get("team") or "", "time": l.get("time") or "",
+                         "team": l.get("team") or "", "time": time_hundredths(l.get("time")),
                          "delta": l.get("delta") or "", "status": l.get("status_text") or "",
                          "statusEn": STATUS_EN.get((l.get("status_text") or "").upper(), l.get("status_text") or ""),
                          "reaction": l.get("reaction") or "",

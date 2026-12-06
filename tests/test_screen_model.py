@@ -143,3 +143,27 @@ def test_event_title():
     assert event_title("Прыжок в высоту Мужчины") == "Прыжок в высоту · Мужчины"
     assert event_title("Бег 60 Девушки U18") == "Бег 60 · Девушки U18"
     assert event_title("100 м") == "100 м"
+
+
+def test_time_hundredths_rounds_up():
+    from limit_arena.screen.model import time_hundredths
+    assert time_hundredths("2.011") == "2.02" and time_hundredths("2.112") == "2.12"
+    assert time_hundredths("1.22") == "1.22" and time_hundredths("56.441") == "56.45"
+    assert time_hundredths("8:47.570") == "8:47.57" and time_hundredths("59.991") == "60.00"
+    assert time_hundredths("1:59.991") == "2:00.00" and time_hundredths("") == ""
+
+
+def test_camera_file_heat_without_number_is_not_clear(tmp_path):
+    """Забег из файла камеры без номера (0-0-0) приходит с кодом 000-0-00, но с названием и строками."""
+    col = Collector(Config(home=tmp_path, kind="finish", raw=False))
+    m = ScreenModel()
+    m.apply(json.loads(col.snapshot_msg()), now=0)
+    m.connected = True
+    res = [{"lane": 1, "bib": "1507", "name": "Enrique Torres", "team": "Silver Crk", "place": 1, "time": "8:47.57"}]
+    page = demo.finish_page("Results", "", "Boys 3000 Meter", "", 0, 0, 0, res)
+    m.apply({"type": "delta", "items": col.feed("results", page.encode("utf-16le"))}, now=1)
+    v = m.view(now=1)
+    assert v["mode"] == "results" and v["rows"][0]["surname"] == "TORRES"
+    empty = demo.finish_page("Results", "", "", "", 0, 0, 0, [])
+    m.apply({"type": "delta", "items": col.feed("results", empty.encode("utf-16le"))}, now=2)
+    assert m.view(now=2)["mode"] == "idle"                    # настоящая очистка

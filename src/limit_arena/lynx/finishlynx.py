@@ -86,7 +86,12 @@ class HeatPage:
 
     @property
     def is_clear(self) -> bool:
-        return self.header.code == CLEAR_CODE
+        """Код 000-0-00 без названия и без спортсменов — команда «очистить табло».
+        Забег, открытый из файла камеры без номера (вид/круг/забег = 0), приходит с тем же
+        кодом, но с названием и строками — это обычный забег, его показываем."""
+        if self.header.code != CLEAR_CODE:
+            return False
+        return not self.header.event_name.strip() and not any(l.name.strip() or l.bib.strip() for l in self.lines)
 
 
 @dataclass
