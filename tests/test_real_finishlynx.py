@@ -100,3 +100,26 @@ def test_live_startlists_and_results_06_12(tmp_path):
     assert not [d for d in deltas if d["type"] == "timer"]          # время суток не стало секундомером
     snap = c.store.snapshot()
     assert {(h["event_no"], h["kind"]) for h in snap["heats"]} == {("5", "start"), ("17", "start"), ("1", "results")}
+
+
+TB_RES = Path(__file__).parent / "fixtures" / "lynx" / "2026-12-06_finish_two_boards_results.raw"
+TB_TIM = Path(__file__).parent / "fixtures" / "lynx" / "2026-12-06_finish_two_boards_timer.raw"
+
+
+def test_two_boards_statuses_and_clock(tmp_path):
+    """Два табло LIMIT (результаты 2000, время 2030), запись 06.12.2026, по реальному времени."""
+    recs = [(t, "results", c) for t, c in read_records(TB_RES, absolute=True)]
+    recs += [(t, "timer", c) for t, c in read_records(TB_TIM, absolute=True)]
+    c = Collector(Config(home=tmp_path, kind="finish", raw=False))
+    deltas = []
+    for _, ch, data in sorted(recs, key=lambda r: r[0]):
+        deltas += c.feed(ch, data)
+    res = [d for d in deltas if d["type"] == "heat" and d["kind"] == "results"][-1]
+    rows = [(l["place"], l["status"], l["status_text"], l["bib"], l["time"]) for l in res["lines"]]
+    assert rows[0] == ("1", "", "", "217", "5.15")
+    assert ("", "DQ", "ДК", "216", "") in rows and ("", "FS", "ФС", "215", "") in rows
+    timers = [d for d in deltas if d["type"] == "timer"]
+    assert len(timers) == 174
+    assert timers[0]["text"] == "-7:47.6" and timers[0]["seconds"] == -467.6 and timers[0]["pre_start"]
+    assert all(d["pre_start"] for d in timers)          # весь отрезок — до времени старта
+    assert sum(1 for d in deltas if d["type"] == "time_of_day") == 90
