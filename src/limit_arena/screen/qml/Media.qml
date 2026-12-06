@@ -14,7 +14,7 @@ Item {
         visible: view.mediaKind !== "video"
         source: view.mediaKind !== "video" && view.media ? m.src : ""
         fillMode: Image.PreserveAspectFit
-        asynchronous: true; smooth: true; mipmap: true
+        smooth: true; mipmap: true
     }
     Loader {
         anchors.fill: parent

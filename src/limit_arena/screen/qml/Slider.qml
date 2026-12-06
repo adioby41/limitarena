@@ -23,9 +23,9 @@ Item {
         anchors.centerIn: parent
         width: parent.width * 0.78; height: parent.height * 0.72
         Image { id: a; width: parent.width; height: parent.height; fillMode: Image.PreserveAspectFit
-                smooth: true; mipmap: true; asynchronous: true; source: s.src(0) }
+                smooth: true; mipmap: true; source: s.src(0) }
         Image { id: b; width: parent.width; height: parent.height; fillMode: Image.PreserveAspectFit
-                smooth: true; mipmap: true; asynchronous: true; opacity: 0 }
+                smooth: true; mipmap: true; opacity: 0 }
     }
     // шторка
     Rectangle { id: curtain; color: "#000000"; height: parent.height; width: 0; x: 0 }
