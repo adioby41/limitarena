@@ -39,7 +39,10 @@ def test_subtypes(tmp_path):
     assert event_types.by_name("Тройной прыжок", w) == "jump_h"
     assert event_types.by_name("Метание молота", w) == "throw"
     assert event_types.by_name("Long Jump Men", w) == "jump_h"
-    assert event_types.by_marks(["XO"], [""]) == "jump_v"
+    assert event_types.by_marks(["1.00 XO"], [""]) == "jump_v"
+    assert event_types.by_marks(["6.25"], ["NW"]) == "throw"       # NW — ветра нет
+    assert event_types.parse_vertical("1.05 ---") == ("1.05", "---")
+    assert event_types.parse_vertical("1.00") == ("1.00", "")
     c = make(tmp_path)
     c.feed("results", page("7.10", name="Вид 5"))       # неизвестное имя -> по ветру
     assert c.store.snapshot()["events"][0]["subtype"] == "jump_h"
@@ -201,3 +204,31 @@ async def test_listen_mode_field_and_wait_warning(tmp_path, caplog):
     w.cancel(); writer.close(); srv.close()
     assert col.store.counts()["attempts"] == 1
     assert "Lynx connected" in caplog.text
+
+
+def test_vertical_series_rules(tmp_path):
+    s = Store(day_file(tmp_path / "data"))
+    up = lambda h, m: s.upsert_vertical("7", "1", "8", h, m, False)
+    assert up("1.00", "X") == 1 and up("1.00", "XO") == 1        # та же высота — обновление
+    assert up("1.05", "O") == 2 and up("1.10", "XXX") == 3
+    assert up("1.00", "XO") == 1                                  # повтор старой — без изменений
+    rows = [(r["seq"], r["height"], r["marks"]) for r in s.db.execute("SELECT * FROM vertical ORDER BY seq")]
+    assert rows == [(1, "1.00", "XO"), (2, "1.05", "O"), (3, "1.10", "XXX")]
+    assert up("1.05", "X") == 4                                   # после XXX — перепрыжка, новая строка
+    s2 = Store(tmp_path / "b.sqlite")
+    up2 = lambda h, m: s2.upsert_vertical("7", "1", "8", h, m, False)
+    up2("1.00", "XO"); up2("1.05", "O")
+    assert up2("1.00", "O") == 1                                  # исправление старой высоты
+    assert s2.db.execute("SELECT marks FROM vertical WHERE seq=1").fetchone()[0] == "O"
+
+
+def test_late_frames_do_not_spoil_data(tmp_path):
+    s = Store(day_file(tmp_path / "data"))
+    s.upsert_vertical("7", "1", "8", "1.00", "XXO", False)
+    assert s.upsert_vertical("7", "1", "8", "1.00", "X", False) == 1   # запоздал промежуточный
+    assert s.db.execute("SELECT marks FROM vertical").fetchone()[0] == "XXO"
+    s.upsert_attempt("13", "1", "78", 2, "6.25", "+3.3", False)
+    s.upsert_attempt("13", "1", "78", 2, "6.25", "", False)            # запоздал кадр с NW
+    assert s.db.execute("SELECT wind FROM attempts").fetchone()[0] == "+3.3"
+    s.upsert_attempt("13", "1", "78", 2, "6.31", "", False)            # исправлен результат
+    assert tuple(s.db.execute("SELECT mark, wind FROM attempts").fetchone()) == ("6.31", "")

@@ -12,7 +12,24 @@ DEFAULT_WORDS: dict[str, list[str]] = {
               "shot", "discus", "javelin", "hammer", "throw"],
 }
 _ORDER = ("jump_v", "jump_h", "throw")   # «прыжок с шестом» раньше общих слов
-_VERTICAL_MARK = re.compile(r"^[OXox\-–]+$")
+_VERTICAL_MARK = re.compile(r"^\s*(\d+[.,]\d+)\s+([OXoxХх\-–]+)\s*$")
+NO_WIND = {"NW", "N/W", "-", "—"}
+
+
+def parse_vertical(mark: str) -> tuple[str | None, str]:
+    """'1.00 XXO' -> ('1.00', 'XXO'); '1.05 ---' -> ('1.05', '---'); '1.00' -> ('1.00', '')
+    (вызов на высоту). Формат сверен с записью FieldLynx 06.12.2026."""
+    m = re.match(r"^\s*(\d+[.,]\d+)\s*([OXoxХх\-–]*)\s*$", mark or "")
+    if not m:
+        return None, (mark or "").strip()
+    marks = m.group(2).upper().replace("Х", "X").replace("–", "-")
+    return m.group(1).replace(",", "."), marks
+
+
+def clean_wind(wind: str) -> str:
+    """'NW' — ветер ещё не введён: для экранов это пусто."""
+    w = (wind or "").strip()
+    return "" if w.upper() in NO_WIND else w
 
 
 def load_words(path: Path | None) -> dict[str, list[str]]:
@@ -37,8 +54,8 @@ def by_name(name: str, words: dict[str, list[str]]) -> str | None:
 
 
 def by_marks(marks: list[str], winds: list[str]) -> str:
-    if any(_VERTICAL_MARK.match(m.replace(" ", "")) for m in marks if m):
+    if any(_VERTICAL_MARK.match(m) for m in marks if m):
         return "jump_v"
-    if any(w.strip() for w in winds):
+    if any(clean_wind(w) for w in winds):
         return "jump_h"
     return "throw"

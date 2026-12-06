@@ -7,9 +7,13 @@
     текущая карточка;
   * страница из нескольких строк — таблица (standings): места и лучшие отметки.
 
-ПРОВЕРИТЬ НА ЗАПИСЯХ .bin: что именно FieldLynx шлёт в поле «Mark» для
-вертикальных видов и в многострочной таблице. До сверки вертикальные отметки
-хранятся как есть (сырой текст) в общей таблице попыток.
+Сверено с записями FieldLynx 06.12.2026 (ядро, высота, длина):
+  * высота/шест: в «Mark» приходит "1.00" (вызов на высоту) и "1.00 XXO"
+    (серия на высоте), пропуск — "1.05 ---"; «Attempt» — попытка на высоте;
+    хранится по строке на высоту (таблица vertical);
+  * длина: результат приходит сначала с ветром "NW" (ветер не введён), затем
+    тем же кадром с ветром "+3.3" — запись по ключу просто обновляется;
+  * многострочных таблиц (standings) в записях не было — проверить отдельно.
 """
 from __future__ import annotations
 
@@ -72,17 +76,29 @@ class FieldState:
                 ln = page.lines[0]
                 if not ln.bib:
                     return deltas
+                subtype = self.store.get_event(key)["subtype"]
                 self.store.upsert_athlete(h.event_no, h.round, ln.bib, h.flight,
                                           ln.name, ln.team, place=ln.place or None)
                 att = _int(ln.attempt)
+                wind = event_types.clean_wind(ln.wind)
                 self.current = {"key": list(key), "bib": ln.bib, "name": ln.name,
                                 "team": ln.team, "place": ln.place, "attempt": att,
-                                "mark": ln.mark, "wind": ln.wind}
-                if ln.mark and att is not None:
+                                "mark": ln.mark, "wind": wind}
+                height, marks = event_types.parse_vertical(ln.mark) if subtype == "jump_v" else (None, "")
+                if height is not None:
+                    # Высота/шест: "1.00" — вызов на высоту, "1.00 XXO" — серия на ней.
+                    self.current.update(height=height, marks=marks, mark="")
+                    if marks:
+                        seq = self.store.upsert_vertical(h.event_no, h.round, ln.bib, height,
+                                                         marks, h.is_official)
+                        deltas.append({"type": "vertical", "key": list(key), "bib": ln.bib,
+                                       "seq": seq, "height": height, "marks": marks,
+                                       "official": h.is_official})
+                elif ln.mark and att is not None:
                     self.store.upsert_attempt(h.event_no, h.round, ln.bib, att,
-                                              ln.mark, ln.wind, h.is_official)
+                                              ln.mark, wind, h.is_official)
                     deltas.append({"type": "attempt", "key": list(key), "bib": ln.bib,
-                                   "attempt": att, "mark": ln.mark, "wind": ln.wind,
+                                   "attempt": att, "mark": ln.mark, "wind": wind,
                                    "official": h.is_official})
                 deltas.append({"type": "current", **self.current})
             else:

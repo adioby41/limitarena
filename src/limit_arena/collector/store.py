@@ -33,6 +33,11 @@ CREATE TABLE IF NOT EXISTS heats (
   lines TEXT, updated REAL,
   PRIMARY KEY (event_no, round, heat, kind)
 );
+CREATE TABLE IF NOT EXISTS vertical (
+  event_no TEXT, round TEXT, bib TEXT, seq INTEGER,
+  height TEXT, marks TEXT, official INTEGER DEFAULT 0, updated REAL,
+  PRIMARY KEY (event_no, round, bib, seq)
+);
 CREATE TABLE IF NOT EXISTS attempts (
   event_no TEXT, round TEXT, bib TEXT, attempt INTEGER,
   mark TEXT, wind TEXT, official INTEGER DEFAULT 0, updated REAL,
@@ -102,7 +107,9 @@ class Store:
             """INSERT INTO attempts(event_no, round, bib, attempt, mark, wind, official, updated)
                VALUES(?,?,?,?,?,?,?,?)
                ON CONFLICT(event_no, round, bib, attempt) DO UPDATE SET
-                 mark=excluded.mark, wind=excluded.wind,
+                 mark=excluded.mark,
+                 wind=CASE WHEN excluded.wind='' AND excluded.mark=attempts.mark
+                           THEN attempts.wind ELSE excluded.wind END,
                  official=excluded.official, updated=excluded.updated""",
             (event_no, round_, bib, attempt, mark, wind, int(official), time.time()))
 
@@ -118,23 +125,65 @@ class Store:
                  start_type=excluded.start_type, lines=excluded.lines, updated=excluded.updated""",
             (*key, kind, name, wind, int(official), start_type, lines_json, time.time()))
 
+    def upsert_vertical(self, event_no, round_, bib, height: str, marks: str,
+                        official: bool) -> int:
+        """Высота/шест: одна строка на высоту в серии спортсмена (ТЗ, п. 5.2).
+        Возвращает порядковый номер высоты в серии.
+
+          * та же высота, что последняя, — обновление отметок (1.00 X -> 1.00 XXO);
+          * старая высота с теми же или более ранними отметками — повтор
+            (переподключение, второй канал, повторный вывод таблицы);
+          * старая высота с другими отметками, пока спортсмен не выбыл, —
+            исправление этой высоты;
+          * иначе — новая строка: подъём планки или перепрыжка после XXX.
+        Перепрыжка на той же высоте пока не различается — нужна реальная запись.
+        """
+        rows = self.db.execute(
+            "SELECT seq, height, marks FROM vertical WHERE event_no=? AND round=? AND bib=? "
+            "ORDER BY seq", (event_no, round_, bib)).fetchall()
+        last = rows[-1] if rows else None
+        if last is None:
+            seq = 1
+        elif last["height"] == height:
+            if last["marks"].startswith(marks) and last["marks"] != marks:
+                return last["seq"]                  # запоздавший промежуточный кадр
+            seq = last["seq"]
+        else:
+            older = [r for r in rows if r["height"] == height]
+            # тот же или более ранний момент той же высоты ("X" при записанном "XXO")
+            same = [r for r in older if r["marks"].startswith(marks)]
+            out = last["marks"].endswith("XXX")
+            if same:
+                return same[-1]["seq"]
+            seq = older[-1]["seq"] if older and not out else last["seq"] + 1
+        self.db.execute(
+            """INSERT INTO vertical(event_no, round, bib, seq, height, marks, official, updated)
+               VALUES(?,?,?,?,?,?,?,?)
+               ON CONFLICT(event_no, round, bib, seq) DO UPDATE SET
+                 height=excluded.height, marks=excluded.marks,
+                 official=excluded.official, updated=excluded.updated""",
+            (event_no, round_, bib, seq, height, marks, int(official), time.time()))
+        return seq
+
     # ---------- чтение ----------
     def snapshot(self) -> dict:
         ev = [dict(r) for r in self.db.execute("SELECT * FROM events ORDER BY event_no, round, flight")]
         ath = [dict(r) for r in self.db.execute("SELECT * FROM athletes")]
         att = [dict(r) for r in self.db.execute(
             "SELECT * FROM attempts ORDER BY event_no, round, bib, attempt")]
+        vert = [dict(r) for r in self.db.execute(
+            "SELECT * FROM vertical ORDER BY event_no, round, bib, seq")]
         heats = []
         for r in self.db.execute("SELECT * FROM heats ORDER BY event_no, round, heat, kind"):
             d = dict(r)
             d["lines"] = json.loads(d["lines"] or "[]")
             heats.append(d)
-        return {"events": ev, "athletes": ath, "attempts": att, "heats": heats}
+        return {"events": ev, "athletes": ath, "attempts": att, "vertical": vert, "heats": heats}
 
     def counts(self) -> dict:
         q = lambda t: self.db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
         return {"events": q("events"), "athletes": q("athletes"), "attempts": q("attempts"),
-                "heats": q("heats")}
+                "vertical": q("vertical"), "heats": q("heats")}
 
 
 class _Tx:

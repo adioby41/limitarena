@@ -65,3 +65,50 @@ def test_collector_on_real_data(tmp_path):
     names = {a["bib"]: (a["name"], a["team"], a["place"]) for a in snap["athletes"]}
     assert names["18"] == ("Дмитрий Карпук", "Брестская", "1")
     assert c.state.current["bib"] == "14"      # последний вызванный — Желенговский
+
+
+RES2 = FIX / "2026-12-06_sector1_shot_hj_lj_results.raw"
+TIM2 = FIX / "2026-12-06_sector1_shot_hj_lj_timer.raw"
+
+
+def run(tmp_path, *pairs):
+    c = Collector(Config(home=tmp_path, raw=False))
+    for ch, path in pairs:
+        for chunk in chunks(path):
+            c.feed(ch, chunk)
+    return c
+
+
+def test_high_jump_series_by_height(tmp_path):
+    c = run(tmp_path, ("results", RES2))
+    v = [(r["bib"], r["seq"], r["height"], r["marks"]) for r in c.store.snapshot()["vertical"]]
+    # Войткевич: 1.00 O, 1.05 O, 1.10 XXO, 1.15 пропуск, 1.20 O, 1.25 XXX
+    assert [x[2:] for x in v if x[0] == "8"] == [
+        ("1.00", "O"), ("1.05", "O"), ("1.10", "XXO"), ("1.15", "---"), ("1.20", "O"), ("1.25", "XXX")]
+    # Моргунов: 1.00 XXO, 1.05 и 1.10 пропуск, 1.15 O, 1.20 XXX
+    assert [x[2:] for x in v if x[0] == "109"] == [
+        ("1.00", "XXO"), ("1.05", "---"), ("1.10", "---"), ("1.15", "O"), ("1.20", "XXX")]
+    ev = {e["event_no"]: e for e in c.store.snapshot()["events"]}
+    assert ev["7"]["subtype"] == "jump_v"
+    # высоты не попали в таблицу попыток горизонтальных видов
+    assert not [a for a in c.store.snapshot()["attempts"] if a["event_no"] == "7"]
+
+
+def test_long_jump_wind_arrives_second(tmp_path):
+    c = run(tmp_path, ("results", RES2))
+    att = {(a["bib"], a["attempt"]): (a["mark"], a["wind"])
+           for a in c.store.snapshot()["attempts"] if a["event_no"] == "13"}
+    assert att[("78", 2)] == ("6.25", "+3.3")       # сначала NW, затем +3.3
+    assert att[("130", 2)] == ("8.00", "+1.9")
+    assert att[("330", 3)] == ("X", "")             # NW у заступа -> ветра нет
+    assert att[("78", 3)] == ("-", "")
+    ev = {e["event_no"]: e for e in c.store.snapshot()["events"]}
+    assert ev["13"]["subtype"] == "jump_h" and ev["10"]["subtype"] == "throw"
+
+
+def test_both_channels_give_same_result(tmp_path):
+    a = run(tmp_path / "a", ("results", RES2)).store.snapshot()
+    b = run(tmp_path / "b", ("results", RES2), ("timer", TIM2)).store.snapshot()
+    key = lambda s: (sorted((x["bib"], x["attempt"], x["mark"]) for x in s["attempts"]),
+                     sorted((x["bib"], x["seq"], x["height"], x["marks"]) for x in s["vertical"]))
+    assert key(a) == key(b)

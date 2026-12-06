@@ -79,7 +79,10 @@ def scenario(enc: str = "utf-16le", fast: bool = False) -> Iterator[Step]:
             if mark not in ("X", "-") and mark > best.get(bib, ""):
                 best[bib] = mark
             yield res(results_page("UNOFFICIAL", "Прыжок в длину", 12, 1, 1,
-                                   [(i + 1, att, bib, nm, team, mark, wind)]))
+                                   [(i + 1, att, bib, nm, team, mark, "NW")]))   # ветер ещё не введён
+            if wind:
+                yield res(results_page("UNOFFICIAL", "Прыжок в длину", 12, 1, 1,
+                                       [(i + 1, att, bib, nm, team, mark, wind)]))
         order = sorted(ATHLETES, key=lambda a: best.get(a[0], ""), reverse=True)
         yield res(results_page("UNOFFICIAL", "Прыжок в длину", 12, 1, 1,
                                [(p + 1, att, b, n, t, best.get(b, ""), "")
@@ -96,12 +99,17 @@ def scenario(enc: str = "utf-16le", fast: bool = False) -> Iterator[Step]:
             yield res(results_page("UNOFFICIAL", "Толкание ядра", 15, 1, 1,
                                    [("", att, bib, nm, team, sp[bib][att - 1], "")]))
 
-    # Прыжок в высоту (условный формат отметок)
-    hj = [("154", "O"), ("212", "XO"), ("87", "XXX")]
-    for bib, mk in hj:
+    # Прыжок в высоту — формат как в записи FieldLynx 06.12.2026:
+    # "2.00" — вызов на высоту, "2.00 XO" — серия, "2.05 ---" — пропуск высоты
+    hj = [("154", "2.00", ["X", "XO"]), ("212", "2.00", ["O"]), ("87", "2.00", ["X", "XX", "XXX"]),
+          ("212", "2.05", ["---"]), ("154", "2.05", ["O"])]
+    for bib, height, series in hj:
         nm, team = next((n, t) for b, n, t in ATHLETES if b == bib)
-        yield res(results_page("UNOFFICIAL", "Прыжок в высоту", 20, 1, 1,
-                               [("", 1, bib, nm, team, mk, "")]))
+        for att, marks in enumerate(series, start=1):
+            yield res(results_page("UNOFFICIAL", "Прыжок в высоту", 20, 1, 1,
+                                   [("", att, bib, nm, team, height, "")]))
+            yield res(results_page("UNOFFICIAL", "Прыжок в высоту", 20, 1, 1,
+                                   [("", att, bib, nm, team, f"{height} {marks}", "")]))
 
 
 # ---------------- FinishLynx (ResulTV.lss) ----------------
