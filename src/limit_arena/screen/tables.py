@@ -247,3 +247,48 @@ def build(item: dict, m: ScreenModel | None) -> dict | None:
     if w == "field":
         return field_table(m, ev, rnd)
     return None
+
+
+# ---------- представление участников (ТЗ п. 6.11) ----------
+def intro_list(m: ScreenModel, ev, rnd, heat=None) -> dict | None:
+    """Кого представлять: бег — стартовый забега по дорожкам; сектор — участники вида по порядку.
+    -> {"title", "subtitle", "kind", "athletes": [{order, bib, surname, firstname, team, flagLabel}]}"""
+    d = m.data or {}
+    out = []
+    if m.kind == "finish":
+        hs = [h for h in d.get("heats", []) if [str(h["event_no"]), str(h["round"]), str(h["heat"])]
+              == [str(ev), str(rnd), str(heat)]]
+        if not hs:
+            return None
+        h = next((x for x in hs if x["kind"] == "start"), hs[0])
+        for l in h["lines"]:
+            if not (l.get("name") or "").strip():
+                continue
+            out.append({"order": str(l.get("lane") or ""), "bib": str(l.get("bib") or ""), **_names(l.get("name")),
+                        "team": l.get("team") or "", "flagLabel": FLAG_LABELS.get(flag_key(l.get("team")), "")})
+        out.sort(key=lambda a: int(a["order"]) if a["order"].isdigit() else 99)
+        title = event_title(h["name"])
+        sub = f"{ROUND_NAMES.get(str(rnd), '')} · Забег {heat}".strip(" ·")
+    else:
+        evs = [e for e in d.get("events", []) if str(e["event_no"]) == str(ev) and str(e["round"]) == str(rnd)]
+        if not evs:
+            return None
+        ros = d.get("roster", {}).get(f"{evs[-1]['event_no']}|{evs[-1]['round']}", {})
+        for i, (bib, a) in enumerate(ros.items()):
+            out.append({"order": str(i + 1), "bib": str(bib), **_names(a.get("name")), "team": a.get("team") or "",
+                        "flagLabel": FLAG_LABELS.get(flag_key(a.get("team")), "")})
+        title = event_title(evs[-1].get("name", ""))
+        sub = "Финал" if str(rnd) == "3" else ""
+    if not out:
+        return None
+    return {"title": title, "subtitle": sub, "kind": m.kind, "athletes": out}
+
+
+def _names(name) -> dict:
+    """Lynx: «Имя Фамилия» -> фамилия крупно, имя полностью."""
+    parts = (name or "").split()
+    if not parts:
+        return {"surname": "", "firstname": ""}
+    if len(parts) == 1:
+        return {"surname": parts[0].upper(), "firstname": ""}
+    return {"surname": parts[-1].upper(), "firstname": " ".join(parts[:-1])}

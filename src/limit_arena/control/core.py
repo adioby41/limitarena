@@ -335,6 +335,35 @@ class ControlCore:
             self.send_media(addr, n, fetch_only=True)
         self.send(addr, {"cmd": "show", "widget": "item", "item": item})
 
+    # ---------- представление участников ----------
+    def start_intro(self, addr: str, item: dict) -> bool:
+        """Представление: PB, SB и фото из athletes/ — с собой в пункте; фото заранее на экран."""
+        from ..screen.tables import intro_list
+        m = self.col_models.get(item.get("src"))
+        lst = intro_list(m, item.get("event_no"), item.get("round"), item.get("heat")) if m else None
+        if not lst:
+            return False
+        extra = {}
+        ath = getattr(self, "athletes", None)
+        for a in lst["athletes"]:
+            info = ath.find(a["bib"], a["surname"], a["firstname"]) if ath else {}
+            e = {k: info.get(k, "") for k in ("pb", "sb") if info.get(k)}
+            ph = ath.photo(info, a["bib"]) if ath else None
+            if ph is not None:
+                dst = self.media_dir / "photos" / ph.name
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if not dst.exists() or dst.stat().st_size != ph.stat().st_size:
+                    shutil.copy2(ph, dst)
+                e["photo"] = f"photos/{ph.name}"
+                self.send(addr, {"cmd": "fetch", "name": e["photo"], "port": self.media_port, "size": dst.stat().st_size})
+            if e:
+                extra[a["bib"]] = e
+        self.send(addr, {"cmd": "show", "widget": "item", "item": {**item, "what": "intro", "step": -1, "extra": extra}})
+        return True
+
+    def intro_step(self, addr: str, step: str) -> None:
+        self.send(addr, {"cmd": "intro", "step": step})
+
     def set_program(self, addr: str, main: dict, queue: list, loop: bool) -> None:
         for it in [main] + list(queue):
             if it.get("what") == "media" and it.get("name"):

@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 
 CLOCK_STALE_SEC = 1.0          # кадров нет дольше — часы остановлены (после «Стоп»)
 STOP_HOLD_SEC = 120.0          # остановившееся время держим на табло до результатов, но не дольше
+MAX_RACE_SEC = 3 * 3600       # дольше — не время забега (часы FinishLynx без нового старта)
 LONG_RACE_M = 1700            # длиннее — «погоня»: победитель, следующие по одному, внизу время забега
 WINNER_SEC = 10.0             # на длинных: карточка победителя столько секунд
 FINISH_SEC = 6.0               # после финиша: сначала карточка победителя забега, потом таблица
@@ -473,6 +474,8 @@ class ScreenModel:
             return False
         if timer.get("seconds") is None or "received" not in timer:
             return False                       # из снимка или без времени — не идёт
+        if timer["seconds"] >= MAX_RACE_SEC:
+            return False                       # «10:23:31» — часы Lynx идут с утра без старта, это не забег
         return now - timer["received"] <= CLOCK_STALE_SEC
 
     def _finish_view(self, now: float) -> dict:
@@ -490,6 +493,7 @@ class ScreenModel:
         results_fresh = heat and heat["kind"] == "results" and self.heat_at >= self.clock_started_at
         # часы шли и встали (кадров нет > 1 с), результатов ещё нет — держим последнее время
         stopped = (not running and bool(timer) and "received" in timer and timer.get("seconds") is not None
+                   and timer.get("seconds") < MAX_RACE_SEC
                    and not timer.get("pre_start") and self.clock_started_at > 0
                    and timer["received"] >= self.heat_at and now - timer["received"] <= STOP_HOLD_SEC
                    and not (heat and heat["kind"] == "results" and self.heat_at >= timer["received"]))

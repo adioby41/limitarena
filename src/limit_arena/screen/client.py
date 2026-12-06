@@ -160,7 +160,7 @@ class CollectorClient:
             self.inbox.put({"type": "_control", "cmd": "collector", "url": self.url})
             if self._ws is not None:
                 await self._ws.close()             # цикл переподключится уже к новому адресу
-        elif cmd in ("show", "name", "group", "schedule", "program", "profile", "resume"):
+        elif cmd in ("show", "name", "group", "schedule", "program", "profile", "resume", "intro"):
             self.inbox.put({"type": "_control", **msg})
 
     def _status_json(self) -> str:
@@ -187,13 +187,19 @@ class CollectorClient:
         """Файл у Контроллера: http://<его IP>:<порт>/<имя> -> cache/<имя>. Уже есть такого размера — не качаем."""
         import urllib.parse
         import urllib.request
-        name = Path(str(msg["name"])).name
+        raw = str(msg["name"]).replace("\\", "/")
+        # можно только файл или photos/файл (фото для представления), никаких «..»
+        parts = [p for p in raw.split("/") if p and p not in (".", "..")]
+        name = "/".join(parts[-2:]) if len(parts) >= 2 and parts[-2] == "photos" else (parts[-1] if parts else "")
+        if not name:
+            return False
         dst = self.cache_dir / name
+        dst.parent.mkdir(parents=True, exist_ok=True)
         size = int(msg.get("size") or 0)
         if dst.exists() and size and dst.stat().st_size == size:
             return True
         self.cache_dir.mkdir(parents=True, exist_ok=True)
-        url = f"http://{peer}:{int(msg.get('port') or 8096)}/{urllib.parse.quote(name)}"
+        url = f"http://{peer}:{int(msg.get('port') or 8096)}/{urllib.parse.quote(name, safe='/')}"
         tmp = dst.with_suffix(dst.suffix + ".part")
         try:
             with urllib.request.urlopen(url, timeout=15) as r, open(tmp, "wb") as f:

@@ -42,6 +42,12 @@ def main(argv: list[str] | None = None) -> None:
     core = ControlCore(media_dir=home / "media")
     core.load_profiles(home / "profiles.json")
     core.reports_dir = home / "reports"
+    from .athletes import Athletes
+    adir = home / "athletes"
+    (adir / "photos").mkdir(parents=True, exist_ok=True)
+    if not (adir / "athletes.csv").exists():                # образец: номер;фамилия;имя;PB;SB;фото
+        (adir / "athletes.csv").write_text("номер;фамилия;имя;PB;SB;фото\n", encoding="utf-8-sig")
+    core.athletes = Athletes(adir)
     core.start_media_server()
     for s in a.screen:
         core.add_manual(s)

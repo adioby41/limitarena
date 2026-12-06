@@ -14,6 +14,7 @@ from __future__ import annotations
 import time
 
 STOP_GAP_SEC = 2.0          # кадров времени нет дольше — часы встали
+MAX_RACE_SEC = 3 * 3600     # «10:23:31» — часы Lynx без нового старта, не забег
 
 
 class Journal:
@@ -62,6 +63,8 @@ class Journal:
                               participants=len(d.get("lines") or []))
                 if d["kind"] == "results":
                     done = [l for l in d.get("lines") or [] if l.get("place") or l.get("time")]
+                    if done and self.running and k == self.heat_key:
+                        self._stop(now)                 # пришли результаты — забег окончен, даже если часы ещё идут
                     if done and ("results", k) not in self.seen:
                         self.seen.add(("results", k))
                         self._add(now, "results", k, f"Результаты: {label}", name=d.get("name", ""),
@@ -71,7 +74,7 @@ class Journal:
                         self._add(now, "official", k, f"Официальные: {label}", name=d.get("name", ""))
             elif t == "timer" and self.kind == "finish" and "seconds" in d:
                 secs = d.get("seconds")
-                if d.get("stopped") or d.get("pre_start") or secs is None:
+                if d.get("stopped") or d.get("pre_start") or secs is None or secs >= MAX_RACE_SEC:
                     if self.running and d.get("stopped"):
                         self._stop(now)
                     continue

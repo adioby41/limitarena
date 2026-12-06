@@ -188,6 +188,17 @@ class ControlBridge(QObject):
             for a in self._targets(target):
                 self.core.show_item(a, {"what": "slider", "items": imgs, "sec": 6})
 
+    @Slot(str, str)
+    def startIntro(self, target: str, item_json: str) -> None:
+        it = json.loads(item_json or "{}")
+        for a in self._targets(target):
+            self.core.start_intro(a, it)
+
+    @Slot(str, str)
+    def introStep(self, target: str, step: str) -> None:
+        for a in self._targets(target):
+            self.core.intro_step(a, step)
+
     @Slot(str)
     def resume(self, target: str) -> None:
         for a in self._targets(target):

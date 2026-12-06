@@ -367,6 +367,7 @@ Rectangle {
         property string title: ""
         property bool now: false               // true — «Показать сейчас», false — «В очередь»
         property bool tablesOnly: false        // «Таблицы…»: только выбрать и сразу показать, без очереди
+        property bool introMode: false         // «Представление…»: выбрать забег / вид — представить участников
         property string mainWhat: "live"
         property string mainName: ""
         property string mainText: ""
@@ -379,8 +380,9 @@ Rectangle {
             return it.title || it.what;
         }
         function openTables(t, title) { openFor(t, title, null); tablesOnly = true; now = true; }
+        function openIntro(t, title) { openTables(t, title); introMode = true; }
         function openFor(t, title, prog) {
-            target = t; progPop.title = title; now = false; tablesOnly = false;
+            target = t; progPop.title = title; now = false; tablesOnly = false; introMode = false;
             queueModel.clear();
             var p = prog || {};
             var q = p.queue || [];
@@ -392,6 +394,7 @@ Rectangle {
             open();
         }
         function add(it) {
+            if (introMode) { control.startIntro(target, JSON.stringify(it)); close(); return; }
             if (progPop.now) { control.showItem(target, JSON.stringify(it)); if (tablesOnly) close(); return; }
             queueModel.append({ js: JSON.stringify(it), title: titleFor(it), sec: "" });
         }
@@ -427,7 +430,7 @@ Rectangle {
                 Layout.preferredHeight: 3
                 clip: true
                 spacing: 10
-                Text { text: (progPop.tablesOnly ? "ПОКАЗАТЬ СЕЙЧАС · " : "ПРОГРАММА · ") + progPop.title
+                Text { text: (progPop.introMode ? "ПРЕДСТАВЛЕНИЕ · " : (progPop.tablesOnly ? "ПОКАЗАТЬ СЕЙЧАС · " : "ПРОГРАММА · ")) + progPop.title
                        color: root.ecru; font.family: root.head; font.pixelSize: 20 }
                 Flow {
                     Layout.fillWidth: true
@@ -435,11 +438,13 @@ Rectangle {
                     Pill { visible: !progPop.tablesOnly; label: "В очередь"; active: !progPop.now; onClicked: progPop.now = false }
                     Pill { visible: !progPop.tablesOnly; label: "Показать сейчас"; active: progPop.now; onClicked: progPop.now = true }
                     Text { visible: progPop.tablesOnly; color: root.muted; font.pixelSize: 13
-                           text: "Выберите — сразу на экран, до кнопки «Live». Очередь не меняется." }
+                           text: progPop.introMode ? "Выберите забег или вид — сначала заставка, дальше спортсмены по кнопке «Следующий»."
+                                                   : "Выберите — сразу на экран, до кнопки «Live». Очередь не меняется." }
                     Item { width: 12 }
                     Pill { visible: progPop.tablesOnly; label: "Закрыть"; onClicked: progPop.close() }
                 }
                 Flow {
+                    visible: !progPop.introMode
                     Layout.fillWidth: true; spacing: 8
                     Pill { label: "Логотипы (слайдер)"; onClicked: if (root.images.length) progPop.add({ what: "slider", items: root.images, sec: 6 }) }
                     Pill { label: "Логотип"; onClicked: progPop.add({ what: "logo" }) }
@@ -488,10 +493,10 @@ Rectangle {
                                                                                 round: evFlow.parent.e.round, heat: modelData,
                                                                                 title: evFlow.parent.ttl + " · забег " + modelData }) }
                                             }
-                                            Pill { visible: colCat.c.kind === "finish" && parent.parent.e.heats.length > 1; height: 30; label: "Общая таблица"
+                                            Pill { visible: colCat.c.kind === "finish" && parent.parent.e.heats.length > 1 && !progPop.introMode; height: 30; label: "Общая таблица"
                                                    onClicked: progPop.add({ what: "summary", src: colCat.c.url, event_no: evFlow.parent.e.event_no,
                                                                             round: evFlow.parent.e.round, title: evFlow.parent.ttl + " · общая таблица" }) }
-                                            Pill { visible: colCat.c.kind !== "finish"; height: 30; label: "Итоги"
+                                            Pill { visible: colCat.c.kind !== "finish"; height: 30; label: progPop.introMode ? "Участники" : "Итоги"
                                                    onClicked: progPop.add({ what: "field", src: colCat.c.url, event_no: evFlow.parent.e.event_no,
                                                                             round: evFlow.parent.e.round, title: evFlow.parent.e.name + " · итоги" }) }
                                         }
@@ -826,6 +831,16 @@ Rectangle {
                                     Pill { label: "Медиа…"; active: card.s.override === "media"
                                            onClicked: mediaPop.openFor(card.s.addr, card.s.name) }
                                     Pill { label: "Таблицы…"; onClicked: progPop.openTables(card.s.addr, card.s.name) }
+                                Pill { label: "Представление…"; onClicked: progPop.openIntro(card.s.addr, card.s.name) }
+                                Row {                                        // идёт представление — листать
+                                    readonly property bool on: !!(card.s.program && card.s.program.pin && card.s.program.pin.what === "intro")
+                                    visible: on
+                                    spacing: 6
+                                    Pill { label: "◀"; onClicked: control.introStep(card.s.addr, "prev") }
+                                    Pill { label: "Следующий ▶"; active: true; onClicked: control.introStep(card.s.addr, "next") }
+                                    Pill { label: "Список"; onClicked: control.introStep(card.s.addr, "list") }
+                                    Pill { label: "✕"; danger: true; onClicked: control.show(card.s.addr, "live", "") }
+                                }
                                 Pill {                                       // показано «сейчас» (таблица, итоги) — снять
                                     visible: card.s.origin === "pin"
                                     active: true

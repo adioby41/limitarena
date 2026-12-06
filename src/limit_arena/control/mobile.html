@@ -63,6 +63,15 @@
   <h2>КУДА</h2>
   <div class="chips" id="targets"></div>
 
+  <div id="introBox" hidden>
+    <h2>ПРЕДСТАВЛЕНИЕ</h2>
+    <div class="grid">
+      <button onclick="cmd({a:'intro', step:'prev'})">◀ Назад</button>
+      <button class="on" onclick="cmd({a:'intro', step:'next'})">Следующий ▶</button>
+      <button onclick="cmd({a:'intro', step:'list'})">Список</button>
+    </div>
+  </div>
+
   <h2>ПОКАЗАТЬ</h2>
   <div class="grid">
     <button onclick="show('live')">Live</button>
@@ -138,6 +147,7 @@ function render() {
   if (!tg.some(t => t[0] === target)) target = "group:";
   $("targets").innerHTML = tg.map(t => `<button class="chip ${t[0] === target ? "on" : ""}" onclick='setTarget(${JSON.stringify(t[0])})'>${esc(t[1])}</button>`).join("");
   $("recsH").style.display = st.recs.length ? "" : "none";
+  $("introBox").hidden = !st.screens.some(s => s.intro && (target === "group:" || s.addr === target || target === "group:" + s.group));
   $("recs").innerHTML = st.recs.map(r => `<div class="rec"><small>${esc(r.source)}</small><div>${esc(r.text)}</div>
      <div class="row"><button onclick='rec(${JSON.stringify(r.id)},"show")'>Показать</button>
      <button onclick='rec(${JSON.stringify(r.id)},"queue")'>В очередь</button>

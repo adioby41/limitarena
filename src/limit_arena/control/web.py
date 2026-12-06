@@ -165,7 +165,8 @@ class WebRemote:
         screens = [{"addr": s.get("addr"), "name": s.get("name") or s.get("addr"), "online": bool(s.get("online")),
                     "group": s.get("group", ""), "override": s.get("override", ""),
                     "now": describe(s.get("view") or {}),
-                    "queue": len(((s.get("program") or {}).get("queue")) or [])} for s in c.snapshot()]
+                    "queue": len(((s.get("program") or {}).get("queue")) or []),
+                    "intro": ((s.get("program") or {}).get("pin") or {}).get("what") == "intro"} for s in c.snapshot()]
         return {"profile": c.profile, "groups": c.groups(), "screens": screens,
                 "recs": [{"id": r["id"], "text": r["text"], "source": r.get("source", "")} for r in c.recs[:20]]}
 
@@ -197,6 +198,10 @@ class WebRemote:
                 if imgs:
                     c.show_item(addr, {"what": "slider", "items": imgs, "sec": 6})
             return bool(imgs)
+        if a == "intro" and msg.get("step") in ("next", "prev", "list", "first"):
+            for addr in tg:
+                c.intro_step(addr, msg["step"])
+            return True
         if a == "rec":
             r = next((x for x in c.recs if x["id"] == msg.get("id")), None)
             if r is None:

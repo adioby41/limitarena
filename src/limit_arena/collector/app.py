@@ -205,7 +205,10 @@ class Collector:
             self.clients.discard(ws)
 
     async def _ws_handler(self, ws) -> None:
-        await ws.send(self.snapshot_msg())       # сразу полный снимок (ТЗ, п. 5.2)
+        try:
+            await ws.send(self.snapshot_msg())   # сразу полный снимок (ТЗ, п. 5.2)
+        except websockets.exceptions.ConnectionClosed:
+            return
         self.clients.add(ws)
         try:
             async for raw in ws:
@@ -231,6 +234,8 @@ class Collector:
                                               "events": self.store.snapshot()["events"]}, ensure_ascii=False))
                 elif msg.get("type") == "status":
                     await ws.send(json.dumps({"type": "status", **self.status()}, ensure_ascii=False))
+        except websockets.exceptions.ConnectionClosed:
+            pass                                  # экран закрыли или пропала сеть — это нормально
         finally:
             self.clients.discard(ws)
 

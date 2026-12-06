@@ -17,7 +17,7 @@ import math
 
 TABLE_PAGE_SEC = 8.0           # как в Table.qml
 ITEM_SEC = 12.0                # остальное по умолчанию
-WHATS = ("live", "logo", "slider", "media", "text", "heat", "summary", "final", "field", "blank")
+WHATS = ("live", "logo", "slider", "media", "text", "heat", "summary", "final", "field", "blank", "intro")
 
 
 def clean_item(it) -> dict | None:
@@ -27,6 +27,14 @@ def clean_item(it) -> dict | None:
            if it.get(k) not in (None, "")}
     if it.get("items"):
         out["items"] = [str(x) for x in it["items"]][:50]
+    if isinstance(it.get("extra"), dict):            # представление: PB, SB, фото по номерам
+        out["extra"] = {str(k): {kk: str(vv)[:80] for kk, vv in (v or {}).items()}
+                        for k, v in list(it["extra"].items())[:60]}
+    if it.get("what") == "intro":
+        try:
+            out["step"] = int(it.get("step", -1))
+        except (TypeError, ValueError):
+            out["step"] = -1
     try:
         if it.get("sec"):
             out["sec"] = max(2.0, min(600.0, float(it["sec"])))

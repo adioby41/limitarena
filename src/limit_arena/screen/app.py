@@ -269,10 +269,40 @@ class ScreenApp:
             name = it.get("name", "")
             kind = "video" if name.lower().rsplit(".", 1)[-1] in ("mp4", "mov", "m4v", "webm", "avi", "mkv", "wmv") else "image"
             return {"mode": "media", "media": name, "mediaKind": kind}
+        if w == "intro":
+            return self._intro_view(it)
         if w == "slider":
             return {"mode": "slider", "items": it.get("items") or [], "sec": it.get("sec") or 6} if it.get("items") else None
         v = self._tables.build(it, self._model_for(it.get("src")))
         return v if v and v.get("rows") else None
+
+    def _intro_view(self, it: dict) -> dict | None:
+        """Представление: шаг −1 — заставка вида, 0…n−1 — спортсмены, n — общий список."""
+        lst = self._tables.intro_list(self._model_for(it.get("src")), it.get("event_no"), it.get("round"), it.get("heat"))
+        if not lst:
+            return None
+        ath, extra = lst["athletes"], it.get("extra") or {}
+        n = len(ath)
+        step = max(-1, min(int(it.get("step", -1)), n))
+        base = {"mode": "intro", "title": lst["title"], "subtitle": lst["subtitle"], "count": n,
+                "runKind": lst["kind"], "step": step}
+        if step < 0:
+            return {**base, "stage": "title"}
+        if step < n:
+            a = ath[step]
+            return {**base, "stage": "athlete", "index": step + 1, **a, **(extra.get(a["bib"]) or {})}
+        rows = [{**a, "place": "", "lane": a["order"], **{k: (extra.get(a["bib"]) or {}).get(k, "") for k in ("pb", "sb")}}
+                for a in ath]
+        cols = [{"key": "lane", "label": "ДОР" if lst["kind"] == "finish" else "№", "w": 7, "align": "center"},
+                {"key": "name", "label": "", "w": 45, "kind": "name"},
+                {"key": "team", "label": "", "w": 14, "kind": "team"},
+                {"key": "pb", "label": "PB", "w": 14, "align": "right"},
+                {"key": "sb", "label": "SB", "w": 14, "align": "right"}]
+        for r in rows:
+            r["initial"] = r.get("firstname", "")
+            r["team"] = r.get("flagLabel") or r.get("team", "")
+        return {"mode": "table", "title": lst["title"], "subtitle": (lst["subtitle"] + " · Участники").strip(" ·"),
+                "columns": cols, "rows": rows}
 
     def _big_heat(self) -> dict | None:
         cur = (self.model.data or {}).get("current") or {}
@@ -291,6 +321,15 @@ class ScreenApp:
                 self._model_for(self.program.pin["src"])
             self.model.command("live", "", now=time.time())
             log.info("controller: show item %s", (self.program.pin or {}).get("what"))
+        elif cmd == "intro":                   # листание представления с Контроллера / телефона
+            p = self.program.pin
+            if p and p.get("what") == "intro":
+                lst = self._tables.intro_list(self._model_for(p.get("src")), p.get("event_no"), p.get("round"), p.get("heat"))
+                n = len(lst["athletes"]) if lst else 0
+                st, step = int(p.get("step", -1)), msg.get("step")
+                st = {"next": st + 1, "prev": st - 1, "list": n, "first": -1}.get(step, st)
+                p["step"] = max(-1, min(st, n))
+                log.info("представление: шаг %d из %d", p["step"], n)
         elif cmd == "resume":
             self.program.paused = False
             log.info("controller: программа продолжается")
