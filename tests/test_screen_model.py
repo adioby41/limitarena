@@ -145,13 +145,11 @@ def test_event_title():
     assert event_title("100 м") == "100 м"
 
 
-def test_time_hundredths_rounds_up():
+def test_time_as_lynx_sends_it():
     from limit_arena.screen.model import time_hundredths
-    assert time_hundredths("2.011") == "2.02" and time_hundredths("2.112") == "2.12"
-    assert time_hundredths("1.22") == "1.22" and time_hundredths("56.441") == "56.45"
-    assert time_hundredths("8:47.570") == "8:47.57" and time_hundredths("59.991") == "60.00"
-    assert time_hundredths("1:59.991") == "2:00.00" and time_hundredths("") == ""
-    assert time_hundredths("12.9") == "12.90" and time_hundredths("12.877") == "12.88"
+    assert time_hundredths("56.441") == "56.441" and time_hundredths("56.444") == "56.444"   # равные по сотым
+    assert time_hundredths("1.22") == "1.22" and time_hundredths("8:47.57") == "8:47.57"
+    assert time_hundredths("12.9") == "12.90" and time_hundredths("") == ""
 
 
 def test_camera_file_heat_without_number_is_not_clear(tmp_path):

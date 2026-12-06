@@ -89,26 +89,13 @@ _TIME = re.compile(r"^(?:(\d+):)?(\d+)\.(\d+)$")
 
 
 def time_hundredths(t: str | None) -> str:
-    """Время с тысячными -> сотые, округление вверх (правила WA): 2.011 -> 2.02, 56.441 -> 56.45.
-    Тысячные FinishLynx показывает только чтобы развести равных; на табло — сотые."""
+    """Время как прислал FinishLynx. Тысячные (56.441 / 56.444) Lynx даёт, когда разводит
+    равных по сотым, — по правилам они и выводятся. Дописываем только одну цифру: 12.9 -> 12.90."""
     s = (t or "").strip()
     m = _TIME.match(s)
-    if not m:
-        return s
-    mins, secs, frac = m.group(1), int(m.group(2)), m.group(3)
-    if len(frac) < 2:
-        frac = frac.ljust(2, "0")                                  # «12.9» -> «12.90»
-    hund = int(frac[:2]) + (1 if int(frac[2:] or 0) > 0 else 0)
-    if hund >= 100:
-        hund -= 100
-        secs += 1
-    if mins is not None:
-        mm = int(mins)
-        if secs >= 60:
-            secs -= 60
-            mm += 1
-        return f"{mm}:{secs:02d}.{hund:02d}"
-    return f"{secs}.{hund:02d}"
+    if m and len(m.group(3)) == 1:
+        return s + "0"
+    return s
 
 
 def mark_value(mark: str | None) -> float | None:
