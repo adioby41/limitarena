@@ -529,46 +529,60 @@ Rectangle {
         anchors.margins: 24
         spacing: 16
 
-        // ---------- шапка ----------
-        RowLayout {
+        // ---------- шапка: переносится на вторую строку, если окно узкое ----------
+        Flow {
             Layout.fillWidth: true
-            spacing: 16
-            Image { source: logoUrl; Layout.preferredHeight: 40; Layout.preferredWidth: 80
-                    fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true; visible: logoUrl !== "" }
-            Text { text: "КОНТРОЛЛЕР"; color: root.ecru; font.family: root.head; font.pixelSize: 26 }
-            Text { text: "v" + (typeof appVersion !== "undefined" ? appVersion : ""); color: root.muted; font.pixelSize: 12
-                   Layout.alignment: Qt.AlignBottom; bottomPadding: 6 }
-            Item { width: 18 }
+            spacing: 14
+            Row {
+                spacing: 14; height: 40
+                Image { source: logoUrl; height: 40; width: 80; anchors.verticalCenter: parent.verticalCenter
+                        fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true; visible: logoUrl !== "" }
+                Text { text: "КОНТРОЛЛЕР"; color: root.ecru; font.family: root.head; font.pixelSize: 26
+                       anchors.verticalCenter: parent.verticalCenter }
+                Text { text: "v" + (typeof appVersion !== "undefined" ? appVersion : ""); color: root.muted; font.pixelSize: 12
+                       anchors.verticalCenter: parent.verticalCenter }
+            }
             // мероприятие: своя база в Сборщиках, свои логотипы, программы и расписания экранов
-            Text { text: "Мероприятие:"; color: root.muted; font.pixelSize: 14 }
-            DarkCombo {
-                id: profBox
-                Layout.preferredWidth: 300
-                readonly property var opts: [""].concat((control && control.profiles) || [])
-                model: opts.map(function(p) { return p || "По дням (без мероприятия)" })
-                displayText: (control && control.profile) || "По дням (без мероприятия)"
-                onActivated: function(i) { if (opts[i] !== control.profile) { profAsk.name = opts[i]; profAsk.open() } }
+            Row {
+                spacing: 8; height: 40
+                Text { text: "Мероприятие:"; color: root.muted; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
+                DarkCombo {
+                    id: profBox
+                    width: 260; anchors.verticalCenter: parent.verticalCenter
+                    readonly property var opts: [""].concat((control && control.profiles) || [])
+                    model: opts.map(function(p) { return p || "По дням (без мероприятия)" })
+                    displayText: (control && control.profile) || "По дням (без мероприятия)"
+                    onActivated: function(i) { if (opts[i] !== control.profile) { profAsk.name = opts[i]; profAsk.open() } }
+                }
+                Pill { label: "Новое…"; anchors.verticalCenter: parent.verticalCenter; onClicked: { newProf.text = ""; profNew.open() } }
+                Pill { label: "Отчёт PDF"; anchors.verticalCenter: parent.verticalCenter
+                       onClicked: { repPop.url = control.makeReport(); repPop.open() } }
             }
-            Pill { label: "Новое…"; onClicked: { newProf.text = ""; profNew.open() } }
-            Pill { label: "Отчёт PDF"; onClicked: { repPop.url = control.makeReport(); repPop.open() } }
-            Item { Layout.fillWidth: true }
-            Rectangle {                                  // пульт с телефона: адрес и код
-                visible: !!(control && control.remote && control.remote.url)
-                height: 34; radius: 17; color: "#24282C"; border.color: root.line
-                width: phoneTxt.implicitWidth + 28
-                Text { id: phoneTxt; anchors.centerIn: parent; font.pixelSize: 13; color: root.ecru
-                       text: "📱 " + ((control && control.remote) ? control.remote.url.replace("http://", "") + "   код " + control.remote.code : "") }
+            Row {
+                spacing: 10; height: 40
+                Rectangle {                                  // пульт с телефона: адрес и код
+                    visible: !!(control && control.remote && control.remote.url)
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 34; radius: 17; color: "#24282C"; border.color: root.line
+                    width: phoneTxt.implicitWidth + 28
+                    Text { id: phoneTxt; anchors.centerIn: parent; font.pixelSize: 13; color: root.ecru
+                           text: "Телефон: " + ((control && control.remote) ? control.remote.url.replace("http://", "") + "  ·  код " + control.remote.code : "") }
+                }
+                Text { color: root.muted; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter
+                       text: "Экранов: " + root.screens.filter(function(s) { return s.online }).length + " из " + root.screens.length
+                             + "  ·  Сборщиков: " + root.collectors.length }
             }
-            Text { color: root.muted; font.pixelSize: 14
-                   text: "Экранов: " + root.screens.filter(function(s) { return s.online }).length + " из " + root.screens.length
-                         + "   ·   Сборщиков: " + root.collectors.length }
-            Field {
-                id: addField
-                placeholderText: "IP экрана (если не нашёлся сам)"
-                Layout.preferredWidth: 240
-                onAccepted: addBtn.clicked()
+            Row {
+                spacing: 8; height: 40
+                Field {
+                    id: addField
+                    width: 220; anchors.verticalCenter: parent.verticalCenter
+                    placeholderText: "IP экрана (если не нашёлся сам)"
+                    onAccepted: addBtn.clicked()
+                }
+                Pill { id: addBtn; label: "Добавить"; anchors.verticalCenter: parent.verticalCenter
+                       onClicked: { if (control.addScreen(addField.text)) addField.text = "" } }
             }
-            Pill { id: addBtn; label: "Добавить"; onClicked: { if (control.addScreen(addField.text)) addField.text = "" } }
         }
 
         // ---------- группы ----------
@@ -584,16 +598,17 @@ Rectangle {
             }
         }
 
-        // ---------- команды на группу ----------
+        // ---------- команды на группу: кнопки переносятся, если не влезают ----------
         Rectangle {
             Layout.fillWidth: true
-            height: 58; radius: 14; color: root.panel
-            RowLayout {
-                anchors.fill: parent; anchors.leftMargin: 18; anchors.rightMargin: 18
+            implicitHeight: barFlow.implicitHeight + 24; radius: 14; color: root.panel
+            Flow {
+                id: barFlow
+                x: 18; y: 12; width: parent.width - 36
                 spacing: 10
                 Text { text: (root.group === "" ? "ВСЕ ЭКРАНЫ" : root.group.toUpperCase()) + " · " + root.shown
-                       color: root.muted; font.family: root.head; font.pixelSize: 16
-                       Layout.maximumWidth: 220; elide: Text.ElideRight }
+                       color: root.muted; font.family: root.head; font.pixelSize: 16; height: 34
+                       verticalAlignment: Text.AlignVCenter; width: Math.min(implicitWidth, 220); elide: Text.ElideRight }
                 Repeater {
                     model: root.widgets
                     Pill { label: modelData[1]; onClicked: root.guard(root.group, modelData[0], "") }
@@ -602,14 +617,16 @@ Rectangle {
                 Pill { label: "Медиа…"; onClicked: mediaPop.openFor("group:" + root.group, root.group || "все экраны") }
                 Pill { label: "Программа"; onClicked: progPop.openFor("group:" + root.group, root.group || "все экраны", null) }
                 Pill { label: "Расписание"; onClicked: schedPop.openFor("group:" + root.group, root.group || "все экраны", []) }
-                Item { width: 6 }
-                Field {
-                    id: allText
-                    placeholderText: "Текст на экраны группы"
-                    Layout.fillWidth: true
-                    onAccepted: allTextBtn.clicked()
+                Row {
+                    spacing: 8
+                    Field {
+                        id: allText
+                        width: 280
+                        placeholderText: "Текст на экраны группы"
+                        onAccepted: allTextBtn.clicked()
+                    }
+                    Pill { id: allTextBtn; label: "Текст"; onClicked: if (allText.text) root.guard(root.group, "text", allText.text) }
                 }
-                Pill { id: allTextBtn; label: "Текст"; onClicked: if (allText.text) root.guard(root.group, "text", allText.text) }
             }
         }
 
@@ -776,7 +793,7 @@ Rectangle {
 
             // ---------- рекомендации оператору ----------
             Rectangle {
-                Layout.preferredWidth: 400; Layout.fillHeight: true
+                Layout.preferredWidth: Math.min(400, root.width * 0.3); Layout.minimumWidth: 300; Layout.fillHeight: true
                 radius: 14; color: root.panel
                 ColumnLayout {
                     anchors.fill: parent; anchors.margins: 14; spacing: 10
