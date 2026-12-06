@@ -90,4 +90,6 @@ def test_all_modes_render_without_qml_warnings(app, layout, size):
         assert img.width() == size[0] and img.height() == size[1]
     v.close()
     QCoreApplication.processEvents()
+    v.deleteLater()                      # удалить окно сейчас, а не при случайной сборке мусора
+    QCoreApplication.processEvents()
     assert warnings == []

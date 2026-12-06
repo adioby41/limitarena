@@ -27,9 +27,15 @@ jobs:
           echo "VER=$VER" >> "$GITHUB_ENV"
           echo "Версия $VER"
       - name: Tests
+        shell: bash
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m pytest -q
+        # окна Qt проверяются отдельными запусками: в общем процессе с сетевыми тестами
+        # их фоновые потоки на Windows изредка роняли Qt при сборке мусора
+        run: |
+          python -m pytest -q --ignore=tests/test_screen_qml.py --ignore=tests/test_control_qml.py
+          python -m pytest -q tests/test_screen_qml.py
+          python -m pytest -q tests/test_control_qml.py
       - name: Build LimitCollector
         run: >
           pyinstaller --noconfirm --clean --onedir --name LimitCollector --icon packaging/icons/collector.ico
