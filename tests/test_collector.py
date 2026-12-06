@@ -158,3 +158,26 @@ async def test_end_to_end_network(tmp_path):
     for t in tasks:
         t.cancel()
     ws_srv.close(); srv_r.close(); srv_t.close()
+
+
+async def test_silent_lynx_warning(tmp_path, caplog):
+    """Соединение есть, данных нет — в окне должно появиться предупреждение."""
+    held = []
+
+    async def silent(r, w):           # как Lynx, отдающий данные другому клиенту
+        held.append(w)
+        await asyncio.sleep(10)
+
+    srv = await asyncio.start_server(silent, "127.0.0.1", 0)
+    port = srv.sockets[0].getsockname()[1]
+    col = Collector(Config(home=tmp_path, raw=False, results_port=port, timer_port=port, reconnect=0.1))
+    tasks = [asyncio.create_task(col._connect_loop("results", port)),
+             asyncio.create_task(col.watch(every=0.2, silent_after=0.3))]
+    with caplog.at_level("INFO", logger="collector"):
+        await asyncio.sleep(1.2)
+    for t in tasks:
+        t.cancel()
+    srv.close()
+    text = caplog.text
+    assert "соединение есть, но данных нет" in text
+    assert "results: подключён, 0 байт" in text

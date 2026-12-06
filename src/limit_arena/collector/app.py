@@ -51,7 +51,9 @@ class Channel:
     parser: LynxStreamParser
     asm: object = None
     frames: int = 0
+    bytes: int = 0
     connected: bool = False
+    connected_at: float = 0.0
 
 
 class Collector:
@@ -74,6 +76,7 @@ class Collector:
     # ---------- приём ----------
     def feed(self, channel: str, data: bytes, record: bool = True) -> list[dict]:
         ch = self.channels[channel]
+        ch.bytes += len(data)
         if record and self.cfg.raw:
             w = self._raw.get(channel) or self._raw.setdefault(
                 channel, RawWriter(self.raw_dir, self.cfg.node, channel))
@@ -154,6 +157,8 @@ class Collector:
         ch = self.channels[channel]
         self.reset_channel(channel)
         ch.connected = True
+        ch.connected_at = time.time()
+        ch.bytes = 0
         try:
             while data := await reader.read(65536):
                 self.feed(channel, data)
@@ -194,11 +199,37 @@ class Collector:
             if not loop:
                 return
 
+    async def watch(self, every: float = 15.0, silent_after: float = 30.0) -> None:
+        """Раз в 15 сек — короткий статус в окне; предупреждение, если Lynx
+        подключён, но молчит (чаще всего порт уже занят программой «Табло»)."""
+        last = None
+        warned: set[str] = set()
+        while True:
+            await asyncio.sleep(every)
+            parts = []
+            for n, c in self.channels.items():
+                state = "подключён" if c.connected else "нет связи"
+                parts.append(f"{n}: {state}, {c.bytes} байт, кадров {c.frames}")
+                if c.connected and c.bytes == 0 and time.time() - c.connected_at > silent_after:
+                    if n not in warned:
+                        warned.add(n)
+                        log.warning(
+                            "%s: соединение есть, но данных нет %d сек. Проверьте: 1) не подключена ли к "
+                            "этому порту другая программа (Табло/ResulTV, портал) — Lynx может отдавать "
+                            "данные только первому; 2) в FieldLynx у табло включены Auto Display и "
+                            "статус «Отображает».", n, int(time.time() - c.connected_at))
+                elif c.bytes:
+                    warned.discard(n)
+            line = " | ".join(parts) + f" | экранов: {len(self.clients)}"
+            if line != last:
+                log.info("статус: %s", line)
+                last = line
+
     async def run(self, replay: Path | None = None, speed: float = 1.0,
                   loop: bool = False, demo: bool = False) -> None:
         server = await websockets.serve(self._ws_handler, self.cfg.ws_host, self.cfg.ws_port)
         log.info("WebSocket on %s:%d", self.cfg.ws_host, self.cfg.ws_port)
-        tasks = []
+        tasks = [self.watch()]
         if replay:
             tasks.append(self.replay(replay, speed, loop))
         elif demo:
@@ -213,8 +244,6 @@ class Collector:
             tasks += [self._connect_loop("results", self.cfg.results_port),
                       self._connect_loop("timer", self.cfg.timer_port)]
         try:
-            if tasks:
-                await asyncio.gather(*tasks)
-            await asyncio.Future()
+            await asyncio.gather(*tasks)
         finally:
             server.close()
