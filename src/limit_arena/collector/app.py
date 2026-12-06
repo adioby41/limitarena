@@ -30,6 +30,11 @@ from .store import Store, cleanup_old, day_file
 log = logging.getLogger("collector")
 
 
+def _ver() -> str:
+    from .. import __version__
+    return __version__
+
+
 @dataclass
 class Config:
     home: Path
@@ -340,7 +345,7 @@ class Collector:
             tasks.append(announce_forever(lambda: {
                 "role": "collector", "id": f"{self.cfg.node}:{self.cfg.ws_port}", "name": self.cfg.node,
                 "kind": self.cfg.kind, "port": self.cfg.ws_port, "screens": len(self.clients),
-                "profile": self.profile}))
+                "profile": self.profile, "version": _ver()}))
         if replay:
             tasks.append(self.replay(replay, speed, loop))
         elif demo:

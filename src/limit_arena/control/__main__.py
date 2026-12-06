@@ -26,6 +26,8 @@ def main(argv: list[str] | None = None) -> None:
                         handlers=[RotatingFileHandler(home / "logs" / "control.log", maxBytes=5_000_000,
                                                       backupCount=3, encoding="utf-8"),
                                   logging.StreamHandler()])
+    from .. import __version__
+    logging.getLogger("control").info("LIMIT Арена v%s", __version__)
     os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
     from PySide6.QtGui import QGuiApplication
     from .app import ControlBridge, make_window

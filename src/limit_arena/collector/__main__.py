@@ -55,6 +55,8 @@ def main(argv: list[str] | None = None) -> None:
                                                       maxBytes=5_000_000, backupCount=3,
                                                       encoding="utf-8"),
                                   logging.StreamHandler()])
+    from .. import __version__
+    logging.getLogger("collector").info("LIMIT Арена v%s", __version__)
     keep = None if a.keep_days == "never" else int(a.keep_days)
     cfg = Config(home=home, node=a.node, kind=a.kind, encoding=a.encoding,
                  results_port=a.results_port, timer_port=a.timer_port, finish_port=a.finish_port, finish_timer_port=a.finish_timer_port,

@@ -6,3 +6,4 @@ dist/
 data/
 logs/
 *.egg-info/
+src/limit_arena/_version.py

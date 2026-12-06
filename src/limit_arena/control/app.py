@@ -58,7 +58,8 @@ class ControlBridge(QObject):
                 "override": s.get("override", ""), "view": s.get("view") or {"mode": "idle"},
                 "group": s.get("group", ""), "schedule": s.get("schedule") or [],
                 "program": s.get("program") or {"main": {"what": "live"}, "queue": [], "loop": False, "pos": -1},
-                "origin": s.get("origin", ""), "layout": s.get("layout", ""), "busy": bool(s.get("busy"))}
+                "origin": s.get("origin", ""), "layout": s.get("layout", ""), "busy": bool(s.get("busy")),
+                "version": s.get("version", "")}
 
     def get_screens(self):
         return self._screens
@@ -247,7 +248,9 @@ def make_window(bridge: ControlBridge) -> QQuickView:
     # предпросмотр картинок и видео — из своей папки media/ (имена те же, что у экранов в cache/)
     ctx.setContextProperty("mediaUrl", QUrl.fromLocalFile(str(bridge.core.media_dir)).toString() + "/")
     v.setColor(QColor("#0E0F10"))
-    v.setTitle("LIMIT Арена — Контроллер")
+    from .. import __version__
+    v.setTitle(f"LIMIT Арена — Контроллер v{__version__}")
+    ctx.setContextProperty("appVersion", __version__)
     v.setSource(QUrl.fromLocalFile(str(HERE / "qml" / "Control.qml")))
     for e in v.errors():
         raise RuntimeError(f"QML: {e.toString()}")

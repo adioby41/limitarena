@@ -54,6 +54,8 @@ def main(argv: list[str] | None = None) -> None:
                         handlers=[RotatingFileHandler(home / "logs" / "screen.log", maxBytes=5_000_000,
                                                       backupCount=3, encoding="utf-8"),
                                   logging.StreamHandler()])
+    from .. import __version__
+    logging.getLogger("screen").info("LIMIT Арена v%s", __version__)
 
     # Пиксель в пиксель: масштабирование Windows не применяется (ТЗ п. 7.1).
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")

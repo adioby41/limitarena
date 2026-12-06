@@ -27,6 +27,11 @@ from .power import keep_awake
 log = logging.getLogger("screen")
 
 
+def _ver() -> str:
+    from .. import __version__
+    return __version__
+
+
 class ScreenApp:
     def __init__(self, app: QGuiApplication, *, url: str, mode: str, layout: str,
                  monitor: str | None, geometry: tuple[int, int, int, int] | None,
@@ -61,7 +66,8 @@ class ScreenApp:
                                                     "name": self.ident.get("name", ""),
                                                     "group": self.ident.get("group", ""),
                                                     "mode": self.mode, "schedule": self.schedule,
-                                                    "layout": self.layout, "profile": self.profile})
+                                                    "layout": self.layout, "profile": self.profile,
+                                                    "version": _ver()})
         for it in self.program.queue + [self.program.main]:
             if it.get("src"):
                 self._model_for(it["src"])
@@ -74,7 +80,7 @@ class ScreenApp:
         self.layout = layout
 
         self.out = make_view(self.sv, layout, background, transparent=(mode == "overlay"), media_dir=cache_dir)
-        self.out.setTitle("LIMIT Экран")
+        self.out.setTitle(f"LIMIT Экран v{_ver()}")
         flags = Qt.Window if mode == "window" else Qt.FramelessWindowHint
         if mode in ("led", "overlay"):
             flags |= Qt.WindowStaysOnTopHint | Qt.Tool
@@ -89,7 +95,7 @@ class ScreenApp:
         self.pv = None
         if preview:
             self.pv = make_view(self.sv, layout, background, media_dir=cache_dir)
-            self.pv.setTitle("LIMIT Экран — предпросмотр")
+            self.pv.setTitle(f"LIMIT Экран v{_ver()} — предпросмотр")
             base_w, base_h = (336, 168) if layout == "compact" else (1920, 1080)
             k = 640 / base_w if layout == "compact" else 0.4
             self.pv.resize(int(base_w * k), int(base_h * k))
@@ -203,7 +209,7 @@ class ScreenApp:
         self.sv.set_data(view)
         if self.pv is not None and changed:
             state = "на связи" if self.model.connected else "нет связи со Сборщиком"
-            self.pv.setTitle(f"LIMIT Экран — предпросмотр · {self.model.node or '—'} · {state}")
+            self.pv.setTitle(f"LIMIT Экран v{_ver()} — предпросмотр · {self.model.node or '—'} · {state}")
 
     # ---------- программа: таблицы, слайдер, очередь ----------
     def _model_for(self, src: str | None) -> ScreenModel | None:

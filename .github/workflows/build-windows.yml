@@ -19,6 +19,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e .[dev,screen] pyinstaller
+      - name: Version
+        shell: bash
+        run: |
+          VER="$(tr -d '[:space:]' < VERSION).${GITHUB_RUN_NUMBER}"
+          echo "__version__ = \"$VER\"" > src/limit_arena/_version.py
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          echo "Версия $VER"
       - name: Tests
         env:
           QT_QPA_PLATFORM: offscreen
@@ -61,6 +68,7 @@ jobs:
           Copy-Item packaging/kit/Экран*.bat, packaging/kit/Демо_экран*.bat $S/
           Copy-Item packaging/kit/Контроллер.bat $K/
           foreach ($d in $C, $S, $K) { Copy-Item packaging/kit/НАСТРОЙКА.txt $d/ }
+          foreach ($d in "LIMIT_Arena", $C, $S, $K) { Set-Content -Encoding utf8 "$d/ВЕРСИЯ.txt" "LIMIT Арена v$env:VER" }
           Copy-Item packaging/kit/НАСТРОЙКА.txt LIMIT_Arena/
           Copy-Item README.md LIMIT_Arena/README.txt
       - name: Smoke test (exe start)
@@ -85,10 +93,10 @@ jobs:
           Write-Output $clog
           if ($clog -notmatch "screen 127.0.0.1:18094 connected") { throw "LimitControl did not reach the screen" }
           Get-ChildItem -Recurse -Directory LIMIT_Arena -Include logs, data, cache, media | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-          Compress-Archive -Path LIMIT_Arena -DestinationPath LIMIT_Arena.zip -Force
-          Compress-Archive -Path "LIMIT_Arena/Сборщик" -DestinationPath LIMIT_Collector.zip -Force
-          Compress-Archive -Path "LIMIT_Arena/Экран" -DestinationPath LIMIT_Screen.zip -Force
-          Compress-Archive -Path "LIMIT_Arena/Контроллер" -DestinationPath LIMIT_Control.zip -Force
+          Compress-Archive -Path LIMIT_Arena -DestinationPath "LIMIT_Arena_v$env:VER.zip" -Force
+          Compress-Archive -Path "LIMIT_Arena/Сборщик" -DestinationPath "LIMIT_Collector_v$env:VER.zip" -Force
+          Compress-Archive -Path "LIMIT_Arena/Экран" -DestinationPath "LIMIT_Screen_v$env:VER.zip" -Force
+          Compress-Archive -Path "LIMIT_Arena/Контроллер" -DestinationPath "LIMIT_Control_v$env:VER.zip" -Force
       - uses: actions/upload-artifact@v4
         with:
           name: LIMIT_Arena-windows
@@ -99,7 +107,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest LIMIT_Arena.zip LIMIT_Collector.zip LIMIT_Screen.zip LIMIT_Control.zip \
-            --title "LIMIT Арена — последняя сборка" \
-            --notes "Сборка из коммита ${GITHUB_SHA::7}. Всё сразу — LIMIT_Arena.zip. По отдельности: LIMIT_Collector.zip (Сборщик, компьютер с Lynx), LIMIT_Screen.zip (Экран, компьютер у табло), LIMIT_Control.zip (Контроллер). Инструкция — НАСТРОЙКА.txt." \
+          gh release create latest LIMIT_Arena_v$VER.zip LIMIT_Collector_v$VER.zip LIMIT_Screen_v$VER.zip LIMIT_Control_v$VER.zip \
+            --title "LIMIT Арена v$VER" \
+            --notes "Версия $VER (коммит ${GITHUB_SHA::7}). Всё сразу — LIMIT_Arena. По отдельности: LIMIT_Collector — Сборщик (компьютер с Lynx), LIMIT_Screen — Экран (компьютер у табло), LIMIT_Control — Контроллер (ноутбук оператора). Source code не нужен. Инструкция — НАСТРОЙКА.txt." \
             --target "$GITHUB_SHA"

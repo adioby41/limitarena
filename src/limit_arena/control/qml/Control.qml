@@ -536,6 +536,8 @@ Rectangle {
             Image { source: logoUrl; Layout.preferredHeight: 40; Layout.preferredWidth: 80
                     fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true; visible: logoUrl !== "" }
             Text { text: "КОНТРОЛЛЕР"; color: root.ecru; font.family: root.head; font.pixelSize: 26 }
+            Text { text: "v" + (typeof appVersion !== "undefined" ? appVersion : ""); color: root.muted; font.pixelSize: 12
+                   Layout.alignment: Qt.AlignBottom; bottomPadding: 6 }
             Item { width: 18 }
             // мероприятие: своя база в Сборщиках, свои логотипы, программы и расписания экранов
             Text { text: "Мероприятие:"; color: root.muted; font.pixelSize: 14 }
@@ -705,7 +707,9 @@ Rectangle {
                                         onActiveFocusChanged: if (!activeFocus) visible = false
                                         Keys.onEscapePressed: visible = false
                                     }
-                                    Text { text: card.s.addr; color: root.muted; font.pixelSize: 12 }
+                                    Text { text: card.s.addr + (card.s.version ? "  ·  v" + card.s.version : ""); font.pixelSize: 12
+                                       // версия экрана не та, что у Контроллера, — красным: обновите экран
+                                       color: card.s.version && typeof appVersion !== "undefined" && card.s.version !== appVersion ? root.red : root.muted }
                                 }
                                 RowLayout {
                                     Layout.fillWidth: true
