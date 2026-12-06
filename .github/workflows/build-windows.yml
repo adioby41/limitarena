@@ -40,6 +40,7 @@ jobs:
           pyinstaller --noconfirm --clean --onedir --name LimitControl --icon packaging/icons/control.ico
           --paths src
           --add-data "src/limit_arena/control/qml;limit_arena/control/qml"
+          --add-data "src/limit_arena/control/mobile.html;limit_arena/control"
           --add-data "src/limit_arena/screen/qml;limit_arena/screen/qml"
           --add-data "src/limit_arena/screen/assets;limit_arena/screen/assets"
           --hidden-import PySide6.QtQuick --hidden-import PySide6.QtQml --hidden-import PySide6.QtQuickControls2 --hidden-import PySide6.QtMultimedia

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16181A">
+<title>LIMIT Арена — пульт</title>
+<style>
+  @font-face { font-family: Osw; src: url(/font.ttf); }
+  :root { --bg:#16181A; --panel:#1E2124; --line:#2D3135; --ecru:#ECEBE4; --muted:#9A9C96; --lime:#C6F432; --red:#FF6A55; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; background:var(--bg); color:var(--ecru); font:15px/1.35 -apple-system, "Segoe UI", Roboto, sans-serif;
+         padding: 14px 14px calc(30px + env(safe-area-inset-bottom)); }
+  h1 { font-family: Osw, sans-serif; font-size: 24px; margin: 0; letter-spacing: .5px; }
+  h2 { font-family: Osw, sans-serif; font-size: 16px; color: var(--muted); margin: 22px 0 10px; letter-spacing: .5px; }
+  .top { display:flex; align-items:center; gap:10px; }
+  .top .ev { color: var(--muted); font-size: 13px; margin-left:auto; text-align:right; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--lime); display:inline-block; }
+  .chips { display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; }
+  .chip, button { border:1px solid var(--line); background:#24282C; color:var(--ecru); border-radius:999px;
+                  padding:10px 16px; font:600 15px/1 inherit; white-space:nowrap; cursor:pointer; }
+  .chip.on, button.on { background:var(--lime); border-color:var(--lime); color:#16181A; }
+  button:active { transform: scale(.97); }
+  .grid { display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; }
+  .grid button { padding:16px 6px; border-radius:14px; font-size:16px; }
+  .card { background:var(--panel); border-radius:16px; padding:14px; margin-bottom:10px; }
+  .card .n { font-family: Osw, sans-serif; font-size:19px; display:flex; align-items:center; gap:8px; }
+  .card .now { color:var(--muted); font-size:13px; margin:4px 0 10px; }
+  .card.sel { outline: 2px solid var(--lime); }
+  .row { display:flex; gap:8px; }
+  input { flex:1; min-width:0; background:var(--bg); border:1px solid var(--line); color:var(--ecru);
+          border-radius:12px; padding:12px; font-size:16px; }
+  .rec { background:var(--panel); border-radius:14px; padding:12px; margin-bottom:8px; border:1px solid var(--line); }
+  .rec small { color:var(--muted); }
+  .rec .row { margin-top:8px; }
+  .x { color: var(--red); }
+  .off { opacity:.45; }
+  #login { max-width: 360px; margin: 18vh auto 0; text-align:center; }
+  #login input { text-align:center; font-size: 32px; letter-spacing: 10px; margin: 18px 0; width:100%; }
+  .err { color: var(--red); min-height: 20px; }
+  .hint { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <h1>LIMIT АРЕНА · ПУЛЬТ</h1>
+  <p class="hint">Код доступа показан вверху окна Контроллера на ноутбуке.</p>
+  <input id="code" inputmode="numeric" maxlength="4" autocomplete="one-time-code" placeholder="••••">
+  <div class="err" id="err"></div>
+  <button class="on" onclick="login()" style="width:100%;padding:16px">Войти</button>
+</div>
+
+<div id="app" hidden>
+  <div class="top"><h1>LIMIT · ПУЛЬТ</h1><div class="ev" id="ev"></div></div>
+
+  <h2>КУДА</h2>
+  <div class="chips" id="targets"></div>
+
+  <h2>ПОКАЗАТЬ</h2>
+  <div class="grid">
+    <button onclick="show('live')">Live</button>
+    <button onclick="show('winner')">Победитель</button>
+    <button onclick="show('top3')">Топ-3</button>
+    <button onclick="show('logo')">Логотип</button>
+    <button onclick="cmd({a:'logos'})">Логотипы</button>
+    <button onclick="show('blank')">Пусто</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <input id="txt" placeholder="Текст на экран" enterkeyhint="send" onkeydown="if(event.key==='Enter')sendText()">
+    <button onclick="sendText()">Текст</button>
+  </div>
+
+  <h2 id="recsH">РЕКОМЕНДАЦИИ</h2>
+  <div id="recs"></div>
+
+  <h2>ЭКРАНЫ</h2>
+  <div id="screens"></div>
+  <p class="hint">Телефон и ноутбук Контроллера должны быть в одной сети, Контроллер — включён.</p>
+</div>
+
+<script>
+let code = "", target = "group:", st = null, timer = null;
+function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+async function api(path, body) {
+  const r = await fetch(path + (path.includes("?") ? "&" : "?") + "k=" + encodeURIComponent(code),
+                        body ? {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)} : {});
+  if (r.status === 403) throw new Error("code");
+  return r.json();
+}
+async function login() {
+  code = $("code").value.trim();
+  try { await api("/api/state"); store("limit_code", code); start(); }
+  catch (e) { $("err").textContent = e.message === "code" ? "Неверный код" : "Нет связи с Контроллером"; }
+}
+function start() { $("login").hidden = true; $("app").hidden = false; poll(); clearInterval(timer); timer = setInterval(poll, 1000); }
+async function poll() {
+  try { st = await api("/api/state"); render(); }
+  catch (e) { if (e.message === "code") { clearInterval(timer); $("app").hidden = true; $("login").hidden = false; } }
+}
+function cmd(o) { return api("/api/cmd", Object.assign({t: target}, o)).then(poll).catch(() => {}); }
+function show(w) { cmd({a:"show", w}); }
+function sendText() { const t = $("txt").value.trim(); if (t) { cmd({a:"show", w:"text", text:t}); } }
+function setTarget(t) { target = t; render(); }
+
+function render() {
+  if (!st) return;
+  $("ev").innerHTML = st.profile ? esc(st.profile) : "По дням";
+  const tg = [["group:", "Все экраны"]].concat(st.groups.map(g => ["group:" + g, g]))
+            .concat(st.screens.map(s => [s.addr, s.name]));
+  if (!tg.some(t => t[0] === target)) target = "group:";
+  $("targets").innerHTML = tg.map(t => `<button class="chip ${t[0] === target ? "on" : ""}" onclick='setTarget(${JSON.stringify(t[0])})'>${esc(t[1])}</button>`).join("");
+  $("recsH").style.display = st.recs.length ? "" : "none";
+  $("recs").innerHTML = st.recs.map(r => `<div class="rec"><small>${esc(r.source)}</small><div>${esc(r.text)}</div>
+     <div class="row"><button onclick='rec(${JSON.stringify(r.id)},"show")'>Показать</button>
+     <button onclick='rec(${JSON.stringify(r.id)},"queue")'>В очередь</button>
+     <button class="x" style="margin-left:auto" onclick='rec(${JSON.stringify(r.id)},"dismiss")'>✕</button></div></div>`).join("");
+  $("screens").innerHTML = st.screens.map(s => `<div class="card ${s.addr === target ? "sel" : ""} ${s.online ? "" : "off"}" onclick='setTarget(${JSON.stringify(s.addr)})'>
+     <div class="n"><span class="dot" style="background:${s.online ? "var(--lime)" : "var(--red)"}"></span>${esc(s.name)}</div>
+     <div class="now">${s.online ? esc(s.now) : "нет связи"}${s.group ? " · " + esc(s.group) : ""}${s.queue ? " · очередь " + s.queue : ""}</div></div>`).join("")
+     || `<p class="hint">Экранов пока нет.</p>`;
+}
+function rec(id, d) { cmd({a:"rec", id, do:d}); }
+
+code = store("limit_code") || "";
+if (code) api("/api/state").then(start).catch(() => { $("login").hidden = false; }); else $("login").hidden = false;
+</script>
+</body>
+</html>

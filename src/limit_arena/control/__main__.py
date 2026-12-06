@@ -43,7 +43,11 @@ def main(argv: list[str] | None = None) -> None:
     for s in a.screen:
         core.add_manual(s)
     core.start_thread()
+    from .web import WebRemote
+    remote = WebRemote(core)
+    remote.start()
     bridge = ControlBridge(core)
+    bridge.remote_url, bridge.remote_code = remote.url, remote.code
     win = make_window(bridge)
     win.show()
     logging.getLogger("control").info("controller started")

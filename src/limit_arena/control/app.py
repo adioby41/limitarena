@@ -29,6 +29,8 @@ class ControlBridge(QObject):
         self._media: list = []
         self._catalog: list = []
         self._recs: list = []
+        self.remote_url = ""                  # пульт для телефона (web.py)
+        self.remote_code = ""
         self._seen = (-1, None)
         self.timer = QTimer(interval=250, timeout=self._poll)
         self.timer.start()
@@ -81,6 +83,11 @@ class ControlBridge(QObject):
         return self._recs
 
     recs = Property("QVariant", get_recs, notify=changed)
+
+    def get_remote(self):
+        return {"url": self.remote_url, "code": self.remote_code}
+
+    remote = Property("QVariant", get_remote, notify=changed)
 
     def get_profile(self):
         return self.core.profile

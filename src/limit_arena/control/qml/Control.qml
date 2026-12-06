@@ -482,6 +482,13 @@ Rectangle {
             }
             Pill { label: "Новое…"; onClicked: { newProf.text = ""; profNew.open() } }
             Item { Layout.fillWidth: true }
+            Rectangle {                                  // пульт с телефона: адрес и код
+                visible: !!(control && control.remote && control.remote.url)
+                height: 34; radius: 17; color: "#24282C"; border.color: root.line
+                width: phoneTxt.implicitWidth + 28
+                Text { id: phoneTxt; anchors.centerIn: parent; font.pixelSize: 13; color: root.ecru
+                       text: "📱 " + ((control && control.remote) ? control.remote.url.replace("http://", "") + "   код " + control.remote.code : "") }
+            }
             Text { color: root.muted; font.pixelSize: 14
                    text: "Экранов: " + root.screens.filter(function(s) { return s.online }).length + " из " + root.screens.length
                          + "   ·   Сборщиков: " + root.collectors.length }
