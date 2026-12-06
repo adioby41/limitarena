@@ -41,12 +41,15 @@ def scan(url: str, name: str, m: ScreenModel, seen: set) -> list[dict]:
                 for h in hts[:-1]:                             # есть следующая высота — эта закончена
                     rec(f"{ev}|{rnd}|h{h}", f"{title}: закончилась высота {h}",
                         {**base, "title": f"{title} · после высоты {h}"}, group=f"{ev}|{rnd}|field")
-                # все выбыли (у каждого последняя отметка XXX или все пропустили) — вид окончен
-                last = {}
-                for v in rows:
-                    if (_float(v["height"]) or 0) >= (_float(last.get(v["bib"], {}).get("height")) or 0):
-                        last[v["bib"]] = v
-                if last and all("XXX" in (v["marks"] or "") or (v["marks"] or "").endswith("X" * 3) for v in last.values()):
+                # все выбыли — вид окончен. Выбыл = три неудачи подряд по всем высотам
+                # (пропуск «-» не сбрасывает: «XX-» на 1.55 и «X» на 1.60 — выбыл)
+                seqs: dict = {}
+                for v in sorted(rows, key=lambda v: _float(v["height"]) or 0):
+                    seqs[v["bib"]] = seqs.get(v["bib"], "") + (v["marks"] or "").upper().replace("-", "")
+                if seqs and all(x.endswith("XXX") or x.endswith("R") for x in seqs.values()):
+                    if hts:
+                        rec(f"{ev}|{rnd}|h{hts[-1]}", f"{title}: закончилась высота {hts[-1]}",
+                            {**base, "title": f"{title} · после высоты {hts[-1]}"}, group=f"{ev}|{rnd}|field")
                     rec(f"{ev}|{rnd}|end", f"{title}: вид окончен — итоги", {**base, "title": f"{title} · итоги"},
                         group=f"{ev}|{rnd}|field")
             else:

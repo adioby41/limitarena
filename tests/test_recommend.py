@@ -67,3 +67,20 @@ def test_newer_round_replaces_older_and_no_duplicates():
     assert [r["text"] for r in core.recs] == ["Толкание ядра · Мужчины: закончилась 2-я попытка"]
     core._recommend("ws://b:8101", _field(12, 2))
     assert len(core.recs) == 1
+
+
+def test_high_jump_all_out_across_heights_ends_event():
+    m = ScreenModel()
+    m.kind = "field"
+    rows = [("1", "1.70", "O"), ("1", "1.75", "O"), ("1", "1.80", "XXX"),
+            ("2", "1.50", "O"), ("2", "1.55", "XX-"), ("2", "1.60", "X")]     # три подряд через пропуск
+    m.data = {"events": [{"event_no": "7", "round": "3", "flight": "1", "name": "Прыжок в высоту · Мужчины",
+                          "subtype": "jump_v"}], "attempts": [],
+              "vertical": [{"event_no": "7", "round": "3", "bib": b, "seq": i, "height": h, "marks": mk}
+                           for i, (b, h, mk) in enumerate(rows)]}
+    texts = [r["text"] for r in scan("u", "С", m, set())]
+    assert "Прыжок в высоту · Мужчины: закончилась высота 1.80" in texts
+    assert "Прыжок в высоту · Мужчины: вид окончен — итоги" in texts
+    m.data["vertical"][2]["marks"] = "X"                                   # лидер ещё прыгает 1.80
+    texts = [r["text"] for r in scan("u", "С", m, set())]
+    assert not any("окончен" in t or "1.80" in t for t in texts)
