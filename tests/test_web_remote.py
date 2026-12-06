@@ -36,3 +36,18 @@ def test_web_remote_code_state_and_command(tmp_path):
     with urllib.request.urlopen(req, timeout=3) as r:
         assert json.loads(r.read())["ok"]
     assert sent == [("10.0.0.2:8094", {"cmd": "show", "widget": "top3", "text": ""})]
+    # на экране идёт вид — команда на «Все экраны» сначала спрашивает
+    core.screens["10.0.0.2:8094"]["busy"] = True
+    sent.clear()
+
+    def post(body):
+        rq = urllib.request.Request(base + "/api/cmd?k=1234", data=json.dumps(body).encode(),
+                                    headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(rq, timeout=3) as r:
+            return json.loads(r.read())
+    r = post({"a": "show", "w": "logo", "t": "group:"})
+    assert not r["ok"] and r["confirm"] == ["Большой — Бег 400 м"] and sent == []
+    assert post({"a": "show", "w": "logo", "t": "group:", "skip": True})["ok"] and sent == []
+    assert post({"a": "show", "w": "logo", "t": "group:", "force": True})["ok"] and len(sent) == 1
+    assert post({"a": "show", "w": "live", "t": "group:"})["ok"]                    # Live — без вопросов
+    assert post({"a": "show", "w": "logo", "t": "10.0.0.2:8094"})["ok"]            # один экран — осознанно

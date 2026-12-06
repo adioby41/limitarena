@@ -39,6 +39,12 @@
   #login input { text-align:center; font-size: 32px; letter-spacing: 10px; margin: 18px 0; width:100%; }
   .err { color: var(--red); min-height: 20px; }
   .hint { color: var(--muted); font-size: 13px; }
+  #warn { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: flex; align-items: flex-end; }
+  #warn[hidden] { display: none; }
+  #warn .box { background: var(--panel); border: 2px solid var(--red); border-radius: 18px 18px 0 0; padding: 18px;
+               width: 100%; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+  #warn h3 { font-family: Osw, sans-serif; color: var(--red); margin: 0 0 8px; font-size: 20px; }
+  #warn button { width: 100%; margin-top: 8px; padding: 15px; }
 </style>
 </head>
 <body>
@@ -78,6 +84,14 @@
   <p class="hint">Телефон и ноутбук Контроллера должны быть в одной сети, Контроллер — включён.</p>
 </div>
 
+<div id="warn" hidden><div class="box">
+  <h3>ИДЁТ ВИД — ПЕРЕБИТЬ?</h3>
+  <div class="hint">На этих экранах сейчас идёт соревнование:</div>
+  <div id="warnList" style="margin:8px 0 6px"></div>
+  <button class="on" onclick="again({skip:true})">Только свободным</button>
+  <button class="x" onclick="again({force:true})">Всем, подтверждаю</button>
+  <button onclick="$('warn').hidden=true">Отмена</button>
+</div></div>
 <script>
 let code = "", target = "group:", st = null, timer = null;
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
@@ -100,7 +114,15 @@ async function poll() {
   try { st = await api("/api/state"); render(); }
   catch (e) { if (e.message === "code") { clearInterval(timer); $("app").hidden = true; $("login").hidden = false; } }
 }
-function cmd(o) { return api("/api/cmd", Object.assign({t: target}, o)).then(poll).catch(() => {}); }
+let pending = null;
+function cmd(o) {
+  const body = Object.assign({t: target}, o);
+  return api("/api/cmd", body).then(r => {
+    if (r && r.confirm) { pending = body; $("warnList").innerHTML = r.confirm.map(x => "• " + esc(x)).join("<br>"); $("warn").hidden = false; }
+    poll();
+  }).catch(() => {});
+}
+function again(extra) { $("warn").hidden = true; if (pending) cmd(Object.assign(pending, extra)); pending = null; }
 function show(w) { cmd({a:"show", w}); }
 function sendText() { const t = $("txt").value.trim(); if (t) { cmd({a:"show", w:"text", text:t}); } }
 function setTarget(t) { target = t; render(); }

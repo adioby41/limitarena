@@ -106,7 +106,7 @@ class WebRemote:
                     msg = json.loads(self.rfile.read(min(n, 65536)) or b"{}")
                 except ValueError:
                     return self._json({"ok": False}, 400)
-                self._json({"ok": remote.command(msg)})
+                self._json(remote.command(msg))
 
         try:
             srv = ThreadingHTTPServer(("0.0.0.0", self.port), H)
@@ -129,14 +129,24 @@ class WebRemote:
         return {"profile": c.profile, "groups": c.groups(), "screens": screens,
                 "recs": [{"id": r["id"], "text": r["text"], "source": r.get("source", "")} for r in c.recs[:20]]}
 
-    def _targets(self, t: str) -> list[str]:
+    def _targets(self, t: str, skip_busy: bool = False) -> list[str]:
         t = str(t or "")
-        return self.core.targets(t[6:]) if t.startswith("group:") else [t]
+        return self.core.targets(t[6:], skip_busy) if t.startswith("group:") else [t]
 
-    def command(self, msg: dict) -> bool:
+    def command(self, msg: dict) -> dict:
+        """{"ok": bool} или {"ok": False, "confirm": [...]} — на группе идёт вид, нужно подтверждение:
+        повторить с "force": true (всем) или "skip": true (только свободным)."""
+        t = str(msg.get("t", "group:"))
+        group_cmd = t.startswith("group:") and msg.get("a") in ("show", "logos") and msg.get("w") != "live"
+        if group_cmd and not msg.get("force") and not msg.get("skip"):
+            busy = self.core.busy(t[6:])
+            if busy:
+                return {"ok": False, "confirm": [b["name"] + (" — " + b["now"] if b["now"] else "") for b in busy]}
+        return {"ok": self._do(msg, self._targets(t, bool(msg.get("skip"))))}
+
+    def _do(self, msg: dict, tg: list[str]) -> bool:
         a = msg.get("a")
         c = self.core
-        tg = self._targets(msg.get("t", "group:"))
         if a == "show" and msg.get("w") in WIDGETS:
             for addr in tg:
                 c.show(addr, msg["w"], str(msg.get("text") or "")[:200])

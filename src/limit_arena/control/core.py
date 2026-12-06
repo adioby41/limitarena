@@ -112,9 +112,16 @@ class ControlCore:
                 self.send_media(addr, it["name"], fetch_only=True)
         self.send(addr, {"cmd": "schedule", "items": items})
 
-    def targets(self, group: str) -> list[str]:
-        """Адреса экранов группы ("" — все)."""
-        return [a for a, s in self.screens.items() if not group or (s.get("group") or "") == group]
+    def targets(self, group: str, skip_busy: bool = False) -> list[str]:
+        """Адреса экранов группы ("" — все). skip_busy — без экранов, где сейчас идёт вид."""
+        return [a for a, s in self.screens.items() if (not group or (s.get("group") or "") == group)
+                and not (skip_busy and s.get("busy"))]
+
+    def busy(self, group: str) -> list[dict]:
+        """Экраны группы, где сейчас идёт вид (забег, попытка) — перебивать их только с подтверждением."""
+        return [{"addr": a, "name": s.get("name") or a, "now": (s.get("view") or {}).get("eventName", "")}
+                for a, s in self.screens.items() if (not group or (s.get("group") or "") == group)
+                and s.get("online") and s.get("busy")]
 
     def groups(self) -> list[str]:
         return sorted({s.get("group") for s in self.screens.values() if s.get("group")})

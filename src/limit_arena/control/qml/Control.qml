@@ -214,6 +214,52 @@ Rectangle {
 
 
 
+    // ---------- защита от случайного нажатия: на экранах идёт вид ----------
+    // Команда на группу («Все экраны»), а где-то идёт забег или попытка — сначала спросить.
+    function guard(group, widget, text) {
+        if (widget === "live") { control.showGroup(group, widget, text); return; }
+        var b = control.busyIn(group);
+        if (!b.length) { run(group, widget, text, false); return; }
+        busyPop.group = group; busyPop.widget = widget; busyPop.text = text; busyPop.list = b;
+        busyPop.open();
+    }
+    function run(group, widget, text, skip) {
+        if (widget === "logos") control.showLogosEx("group:" + group, skip);
+        else control.showGroupEx(group, widget, text, skip);
+    }
+    Popup {
+        id: busyPop
+        objectName: "busyPop"
+        property string group: ""
+        property string widget: ""
+        property string text: ""
+        property var list: []
+        anchors.centerIn: Overlay.overlay
+        width: 560; modal: true; padding: 22
+        background: Rectangle { radius: 16; color: root.panel; border.color: root.red; border.width: 2 }
+        ColumnLayout {
+            anchors.fill: parent; spacing: 12
+            Text { text: "ИДЁТ ВИД — ПЕРЕБИТЬ?"; color: root.red; font.family: root.head; font.pixelSize: 20 }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.ecru; font.pixelSize: 14
+                   text: "Команда на " + (busyPop.group ? "группу «" + busyPop.group + "»" : "все экраны")
+                         + ", но на этих экранах сейчас идёт соревнование:" }
+            Repeater {
+                model: busyPop.list
+                Text { text: "•  " + modelData.name + (modelData.now ? " — " + modelData.now : ""); color: root.ecru
+                       font.pixelSize: 14; Layout.fillWidth: true; elide: Text.ElideRight }
+            }
+            RowLayout {
+                spacing: 8
+                Pill { label: "Отмена"; onClicked: busyPop.close() }
+                Item { Layout.fillWidth: true }
+                Pill { label: "Только свободным"; active: true
+                       onClicked: { root.run(busyPop.group, busyPop.widget, busyPop.text, true); busyPop.close() } }
+                Pill { label: "Всем, подтверждаю"; danger: true
+                       onClicked: { root.run(busyPop.group, busyPop.widget, busyPop.text, false); busyPop.close() } }
+            }
+        }
+    }
+
     // ---------- мероприятия ----------
     Popup {
         id: profNew
@@ -526,9 +572,9 @@ Rectangle {
                        Layout.maximumWidth: 220; elide: Text.ElideRight }
                 Repeater {
                     model: root.widgets
-                    Pill { label: modelData[1]; onClicked: control.showGroup(root.group, modelData[0], "") }
+                    Pill { label: modelData[1]; onClicked: root.guard(root.group, modelData[0], "") }
                 }
-                Pill { label: "Логотипы"; onClicked: control.showLogos("group:" + root.group) }
+                Pill { label: "Логотипы"; onClicked: root.guard(root.group, "logos", "") }
                 Pill { label: "Медиа…"; onClicked: mediaPop.openFor("group:" + root.group, root.group || "все экраны") }
                 Pill { label: "Программа"; onClicked: progPop.openFor("group:" + root.group, root.group || "все экраны", null) }
                 Pill { label: "Расписание"; onClicked: schedPop.openFor("group:" + root.group, root.group || "все экраны", []) }
@@ -539,7 +585,7 @@ Rectangle {
                     Layout.fillWidth: true
                     onAccepted: allTextBtn.clicked()
                 }
-                Pill { id: allTextBtn; label: "Текст"; onClicked: if (allText.text) control.showGroup(root.group, "text", allText.text) }
+                Pill { id: allTextBtn; label: "Текст"; onClicked: if (allText.text) root.guard(root.group, "text", allText.text) }
             }
         }
 

@@ -195,6 +195,8 @@ class ScreenApp:
                               "kind": self.model.kind,
                               "override": "item" if origin == "pin" else (self.model.override or {}).get("widget", ""),
                               "origin": origin, "program": self.program.state(),
+                              # идёт вид (забег, попытка) — Контроллер предупредит, прежде чем перебить
+                              "busy": self.model.attention(now),
                               "sources": sorted(self.sources)}
         if view.get("mode") != self.sv.get_data().get("mode"):
             log.info("screen shows: %s", view.get("mode"))

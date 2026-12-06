@@ -58,7 +58,7 @@ class ControlBridge(QObject):
                 "override": s.get("override", ""), "view": s.get("view") or {"mode": "idle"},
                 "group": s.get("group", ""), "schedule": s.get("schedule") or [],
                 "program": s.get("program") or {"main": {"what": "live"}, "queue": [], "loop": False, "pos": -1},
-                "origin": s.get("origin", ""), "layout": s.get("layout", "")}
+                "origin": s.get("origin", ""), "layout": s.get("layout", ""), "busy": bool(s.get("busy"))}
 
     def get_screens(self):
         return self._screens
@@ -151,8 +151,24 @@ class ControlBridge(QObject):
     # ---- группы: "" — все экраны ----
     @Slot(str, str, str)
     def showGroup(self, group: str, widget: str, text: str) -> None:
-        for a in self.core.targets(group):
+        self.showGroupEx(group, widget, text, False)
+
+    @Slot(str, str, str, bool)
+    def showGroupEx(self, group: str, widget: str, text: str, skip_busy: bool) -> None:
+        for a in self.core.targets(group, skip_busy):
             self.core.show(a, widget, text)
+
+    @Slot(str, bool)
+    def showLogosEx(self, target: str, skip_busy: bool) -> None:
+        if target.startswith("group:") and skip_busy:
+            for a in self.core.targets(target[6:], True):
+                self.showLogos(a)
+        else:
+            self.showLogos(target)
+
+    @Slot(str, result="QVariant")
+    def busyIn(self, group: str):
+        return self.core.busy(group)
 
     @Slot(str, str)
     def setGroup(self, addr: str, group: str) -> None:
