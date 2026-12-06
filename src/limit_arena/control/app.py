@@ -148,6 +148,13 @@ class ControlBridge(QObject):
             for a in self._targets(target):
                 self.core.show_item(a, {"what": "slider", "items": imgs, "sec": 6})
 
+    @Slot(str)
+    def stopQueue(self, target: str) -> None:
+        """Остановить очередь: пункты убрать, основной экран оставить."""
+        for a in self._targets(target):
+            prog = (self.core.screens.get(a) or {}).get("program") or {}
+            self.core.set_program(a, prog.get("main") or {"what": "live"}, [], bool(prog.get("loop")))
+
     @Slot(str, str, str, bool)
     def setProgram(self, target: str, main_json: str, queue_json: str, loop: bool) -> None:
         from ..screen.program import clean_item

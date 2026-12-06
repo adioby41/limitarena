@@ -633,6 +633,10 @@ Rectangle {
                 Pill { label: "Медиа…"; active: root.groupShown === "media"
                        onClicked: mediaPop.openFor("group:" + root.group, root.group || "все экраны") }
                 Pill { label: "Программа"; onClicked: progPop.openFor("group:" + root.group, root.group || "все экраны", null) }
+                Pill { label: "■ Стоп очереди"; danger: true
+                       visible: root.screens.some(function(x) { return (root.group === "" || x.group === root.group)
+                                                                && x.program && x.program.queue && x.program.queue.length })
+                       onClicked: control.stopQueue("group:" + root.group) }
                 Pill { label: "Расписание"; onClicked: schedPop.openFor("group:" + root.group, root.group || "все экраны", []) }
                 Row {
                     spacing: 8
@@ -663,7 +667,7 @@ Rectangle {
                         Rectangle { width: 8; height: 8; radius: 4; color: root.lime; anchors.verticalCenter: parent.verticalCenter }
                         Text { color: root.ecru; font.pixelSize: 13
                                text: modelData.name + (modelData.kind === "finish" ? " · фотофиниш" : " · сектор")
-                                     + " · экранов " + modelData.screens }
+                                     + " · " + modelData.url.replace("ws://", "") + " · экранов " + modelData.screens }
                     }
                 }
             }
@@ -786,7 +790,15 @@ Rectangle {
                                            onClicked: control.showLogos(card.s.addr) }
                                     Pill { label: "Медиа…"; active: card.s.override === "media"
                                            onClicked: mediaPop.openFor(card.s.addr, card.s.name) }
-                                    Pill { label: "Программа" + ((card.s.program && card.s.program.queue.length) ? " · " + card.s.program.queue.length : "")
+                                    Pill {                                       // очередь идёт: пункт N из M, щелчок — остановить
+                                    readonly property var pg: card.s.program || {}
+                                    visible: !!(pg.queue && pg.queue.length)
+                                    label: (card.s.origin === "queue" ? "Очередь " + (pg.pos + 1) + "/" + (pg.queue ? pg.queue.length : 0)
+                                                                      : "Очередь ждёт") + "  ■ Стоп"
+                                    danger: true
+                                    onClicked: control.stopQueue(card.s.addr)
+                                }
+                                Pill { label: "Программа" + ((card.s.program && card.s.program.queue.length) ? " · " + card.s.program.queue.length : "")
                                            active: card.s.origin === "queue" || card.s.origin === "main" || (card.s.override === "item" && !(card.s.view && card.s.view.mode === "slider"))
                                            onClicked: progPop.openFor(card.s.addr, card.s.name, card.s.program) }
                                     Pill { label: "Расписание" + ((card.s.schedule || []).length ? " · " + card.s.schedule.length : "")

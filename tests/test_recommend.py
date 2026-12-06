@@ -54,3 +54,16 @@ def test_finish_all_heats_done():
                          "official": 1, "lines": []} for h in (1, 2) for k in ("start", "results")]}
     whats = [x["item"]["what"] for x in scan("u", "Ф", m, set())]
     assert whats.count("heat") == 2 and "summary" in whats and "final" in whats
+
+
+def test_newer_round_replaces_older_and_no_duplicates():
+    from limit_arena.control.core import ControlCore
+    core = ControlCore(discovery_port=0)
+    core.collectors = lambda: [{"url": "ws://a:8101", "name": "Сектор 1"}, {"url": "ws://b:8101", "name": "Сектор 1"}]
+    for url in ("ws://a:8101", "ws://b:8101"):                    # тот же Сборщик по двум адресам
+        core._recommend(url, _field(12, 1))
+    assert [r["text"] for r in core.recs] == ["Толкание ядра · Мужчины: закончилась 1-я попытка"]
+    core._recommend("ws://a:8101", _field(12, 2))
+    assert [r["text"] for r in core.recs] == ["Толкание ядра · Мужчины: закончилась 2-я попытка"]
+    core._recommend("ws://b:8101", _field(12, 2))
+    assert len(core.recs) == 1

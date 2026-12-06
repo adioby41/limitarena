@@ -146,6 +146,12 @@ class ControlCore:
     # ---------- Сборщики: каталог для таблиц ----------
     def _sync_collectors(self) -> None:
         urls = {c["url"] for c in self.collectors()} | self.manual_collectors
+        for u in list(self._col_tasks):                  # пропал или слышен уже по другому адресу
+            if u not in urls:
+                self._col_tasks.pop(u).cancel()
+                self.col_models.pop(u, None)
+                self._col_ws.pop(u, None)
+                self.version += 1
         for u in urls:
             if u not in self._col_tasks or self._col_tasks[u].done():
                 self._col_tasks[u] = asyncio.ensure_future(self._collector_loop(u))
@@ -191,10 +197,19 @@ class ControlCore:
         if silent or not new:
             return
         now = time.time()
+        known = {r["id"] for r in self.recs}
+        new = [r for r in new if r["id"] not in known]          # тот же Сборщик по двум адресам — одна
+        if not new:
+            return
+        groups = {r["group"] for r in new}
+        old = [r for r in self.recs if r.get("group") not in groups]   # новая по тому же виду заменяет прежнюю
         for r in new:
             r["at"] = now
             log.info("рекомендация: %s", r["text"])
-        self.recs = (list(reversed(new)) + self.recs)[:60]
+        latest = {}
+        for r in new:                                            # из одной пачки — только самая свежая по виду
+            latest[r["group"]] = r
+        self.recs = (list(reversed(list(latest.values()))) + old)[:60]
 
     # ---------- мероприятия ----------
     def load_profiles(self, path: Path) -> None:

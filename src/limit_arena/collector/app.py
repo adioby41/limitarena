@@ -97,6 +97,21 @@ class Collector:
         keep = "".join(c if (c.isalnum() or c in " ._-") else "_" for c in (name or "").strip())
         return keep.strip(" .")[:80]
 
+    def _install_id(self) -> str:
+        """Постоянный номер этой установки Сборщика (файл node_id в папке): после перезапуска —
+        тот же Сборщик, а не новый в списке Контроллера."""
+        f = self.cfg.home / "node_id"
+        try:
+            return f.read_text(encoding="utf-8").strip()
+        except OSError:
+            import uuid
+            nid = uuid.uuid4().hex[:12]
+            try:
+                f.write_text(nid, encoding="utf-8")
+            except OSError:
+                pass
+            return nid
+
     def _db_path(self, profile: str) -> Path:
         """Мероприятие — одна база на все его дни: data/profiles/<имя>.sqlite.
         Без мероприятия — как раньше, база на день: data/ГГГГ-ММ-ДД.sqlite."""
@@ -343,7 +358,7 @@ class Collector:
         if self.cfg.announce:
             from ..net.discovery import announce_forever
             tasks.append(announce_forever(lambda: {
-                "role": "collector", "id": f"{self.cfg.node}:{self.cfg.ws_port}", "name": self.cfg.node,
+                "role": "collector", "id": f"{self._install_id()}:{self.cfg.ws_port}", "name": self.cfg.node,
                 "kind": self.cfg.kind, "port": self.cfg.ws_port, "screens": len(self.clients),
                 "profile": self.profile, "version": _ver()}))
         if replay:

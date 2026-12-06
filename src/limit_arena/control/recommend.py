@@ -21,12 +21,13 @@ def _ord(k: int) -> str:
 def scan(url: str, name: str, m: ScreenModel, seen: set) -> list[dict]:
     out: list[dict] = []
 
-    def rec(key: str, text: str, item: dict, actions=("show", "queue")):
+    def rec(key: str, text: str, item: dict, actions=("show", "queue"), group: str = ""):
+        """group — рекомендации одного вида: новая (больше попыток, выше высота) заменяет прежнюю."""
         if key in seen:
             return
         seen.add(key)
-        out.append({"id": f"{url}|{key}", "text": text, "source": name, "item": {**item, "src": url,
-                    "title": item.get("title") or text}, "actions": list(actions)})
+        out.append({"id": f"{name}|{key}", "text": text, "source": name, "group": f"{name}|{group or key}",
+                    "item": {**item, "src": url, "title": item.get("title") or text}, "actions": list(actions)})
 
     d = m.data or {}
     if m.kind == "field":
@@ -39,14 +40,15 @@ def scan(url: str, name: str, m: ScreenModel, seen: set) -> list[dict]:
                 hts = sorted({v["height"] for v in rows}, key=lambda x: _float(x) or 0)
                 for h in hts[:-1]:                             # есть следующая высота — эта закончена
                     rec(f"{ev}|{rnd}|h{h}", f"{title}: закончилась высота {h}",
-                        {**base, "title": f"{title} · после высоты {h}"})
+                        {**base, "title": f"{title} · после высоты {h}"}, group=f"{ev}|{rnd}|field")
                 # все выбыли (у каждого последняя отметка XXX или все пропустили) — вид окончен
                 last = {}
                 for v in rows:
                     if (_float(v["height"]) or 0) >= (_float(last.get(v["bib"], {}).get("height")) or 0):
                         last[v["bib"]] = v
                 if last and all("XXX" in (v["marks"] or "") or (v["marks"] or "").endswith("X" * 3) for v in last.values()):
-                    rec(f"{ev}|{rnd}|end", f"{title}: вид окончен — итоги", {**base, "title": f"{title} · итоги"})
+                    rec(f"{ev}|{rnd}|end", f"{title}: вид окончен — итоги", {**base, "title": f"{title} · итоги"},
+                        group=f"{ev}|{rnd}|field")
             else:
                 att = [a for a in d.get("attempts", []) if str(a["event_no"]) == ev and str(a["round"]) == rnd]
                 started = {str(a["bib"]) for a in att if int(a["attempt"]) == 1}
@@ -60,7 +62,8 @@ def scan(url: str, name: str, m: ScreenModel, seen: set) -> list[dict]:
                         txt = f"{title}: закончилась {_ord(k)} попытка" if k < 6 else f"{title}: вид окончен — итоги"
                         if k == 3 and n > 8:
                             txt = f"{title}: закончилась 3-я попытка — восьмёрка в финал"
-                        rec(f"{ev}|{rnd}|a{k}", txt, {**base, "title": f"{title} · после {k} попыт{'ки' if k == 1 else 'ок'}"})
+                        rec(f"{ev}|{rnd}|a{k}", txt, {**base, "title": f"{title} · после {k} попыт{'ки' if k == 1 else 'ок'}"},
+                            group=f"{ev}|{rnd}|field")
     elif m.kind == "finish":
         rounds: dict = {}
         for h in d.get("heats", []):
