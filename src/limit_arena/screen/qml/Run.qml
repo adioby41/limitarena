@@ -47,6 +47,7 @@ Item {
         text: view.clockText || ""
         stopped: !!view.clockStopped
         fontPx: 118 * u
+        maxWidth: 316 * u
     }
     Item {                                           // «бегун» по дорожке
         visible: (w.mode === "clock" || w.mode === "chase") && !view.clockStopped
@@ -141,6 +142,7 @@ Item {
             text: w.mode === "chase" ? (view.clockText || "") : ""
             stopped: false
             fontPx: 36 * u
+            maxWidth: 316 * u
         }
     }
 

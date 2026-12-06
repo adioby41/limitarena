@@ -103,6 +103,15 @@ def event_distance(name: str | None) -> int:
     return best
 
 
+def clock_text(t: str | None) -> str:
+    """Бегущее время без пустых часов: «0:14:38.8» -> «14:38.8», «0:05.2» -> «5.2»."""
+    import re
+    s = (t or "").strip()
+    s = re.sub(r"^0+:(?=\d)", "", s)          # «0:14:38.8» / «0:05.2»
+    s = re.sub(r"^0(?=\d)", "", s)             # «05.2» -> «5.2», «05:12.3» -> «5:12.3»
+    return s
+
+
 def time_hundredths(t: str | None) -> str:
     """Время как прислал FinishLynx. Тысячные (56.441 / 56.444) Lynx даёт, когда разводит
     равных по сотым, — по правилам они и выводятся. Дописываем только одну цифру: 12.9 -> 12.90."""
@@ -513,7 +522,7 @@ class ScreenModel:
         else:
             mode = "idle"
         out["mode"] = mode
-        out["clockText"] = timer.get("text", "") if mode in ("clock", "chase") else ""
+        out["clockText"] = clock_text(timer.get("text", "")) if mode in ("clock", "chase") else ""
         if heat:
             out.update(eventName=event_title(heat["name"]), heatLabel=f"Забег {heat['heat']}",
                        official=bool(heat["official"]), wind=heat.get("wind") or "",
