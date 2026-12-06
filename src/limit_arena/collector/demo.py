@@ -1,0 +1,104 @@
+"""Демо-поток FieldLynx (--demo) байт в байт по limit_arena_*.lss.
+
+Генерирует то, что FieldLynx выдал бы на порты 1956 (результаты) и
+1955 (таймер) в кодировке Unicode (UTF-16LE).
+Вертикальные отметки (O / XO / XXX) — УСЛОВНЫЙ формат до сверки с .bin.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Iterator
+
+SOH, STX, ETX, EOT, SEP = "\x01", "\x02", "\x03", "\x04", "\x05"
+
+
+def _trigger_lines(mark: str) -> str:
+    # Повторяет смысл строк Command=Trigger из limit_arena_results.lss.
+    blank = not mark.strip()
+    return ("Command=Trigger;Name=T0;Action=Off;\n"
+            "Command=Trigger;Name=M0;Action=On;\n"
+            f"Command=Trigger;Name=T{'0' if blank else '23'};Action=On;\n"
+            f"Command=Trigger;Name=M{'0' if blank else '23'};Action=Off;\n")
+
+
+def results_page(official: str, name: str, ev: int, rnd: int, flight: int,
+                 lines: list[tuple]) -> str:
+    """lines: (place, attempt, bib, name, team, mark, wind)."""
+    code = f"{ev:03d}-{rnd}-{flight:02d}"
+    head = SOH + "R" + STX + SEP.join([official, name, "", str(ev), str(rnd),
+                                       str(flight), code, ""]) + SEP
+    out = head
+    for place, att, bib, nm, team, mark, wind in lines:
+        out += SEP.join([str(place), str(att), str(bib), nm, team, mark, wind, ""]) + SEP
+        out += ETX + EOT + "\n" + _trigger_lines(mark)
+    if not lines:
+        out += ETX + EOT
+    out += ETX + EOT                         # трейлер
+    return out
+
+
+def timer_frame(text: str) -> str:
+    return SOH + "T" + STX + f"{text:<15.15}" + ETX + EOT
+
+
+@dataclass
+class Step:
+    delay: float
+    channel: str       # results | timer
+    data: bytes
+
+
+ATHLETES = [
+    ("154", "ДЕМИДИК Дмитрий", "Гродненская"),
+    ("212", "КОВАЛЕНКО Иван", "Минск"),
+    ("87", "СИДОРОВ Пётр", "Брестская"),
+]
+
+
+def scenario(enc: str = "utf-16le", fast: bool = False) -> Iterator[Step]:
+    k = 0.02 if fast else 1.0
+
+    def res(text: str, delay: float = 1.0) -> Step:
+        return Step(delay * k, "results", text.encode(enc))
+
+    def tick(text: str) -> Step:
+        return Step(0.1 * k, "timer", timer_frame(text).encode(enc))
+
+    # Прыжок в длину, 3 попытки
+    lj = {"154": ["7.42", "X", "7.82"], "212": ["7.10", "7.55", "-"], "87": ["6.95", "7.01", "7.20"]}
+    winds = ["+0.4", "+1.1", "+2.3"]
+    best: dict[str, str] = {}
+    for att in range(1, 4):
+        for i, (bib, nm, team) in enumerate(ATHLETES):
+            yield res(results_page("UNOFFICIAL", "Прыжок в длину", 12, 1, 1,
+                                   [("", att, bib, nm, team, "", "")]))
+            for s in range(10, 0, -2):
+                yield tick(f"0:{s:02d}")
+            mark = lj[bib][att - 1]
+            wind = winds[(att + i) % 3] if mark not in ("X", "-") else ""
+            if mark not in ("X", "-") and mark > best.get(bib, ""):
+                best[bib] = mark
+            yield res(results_page("UNOFFICIAL", "Прыжок в длину", 12, 1, 1,
+                                   [(i + 1, att, bib, nm, team, mark, wind)]))
+        order = sorted(ATHLETES, key=lambda a: best.get(a[0], ""), reverse=True)
+        yield res(results_page("UNOFFICIAL", "Прыжок в длину", 12, 1, 1,
+                               [(p + 1, att, b, n, t, best.get(b, ""), "")
+                                for p, (b, n, t) in enumerate(order)]))
+    yield res(results_page("OFFICIAL", "Прыжок в длину", 12, 1, 1,
+                           [(p + 1, 3, b, n, t, best.get(b, ""), "")
+                            for p, (b, n, t) in enumerate(
+                                sorted(ATHLETES, key=lambda a: best.get(a[0], ""), reverse=True))]))
+
+    # Толкание ядра, 2 попытки, без ветра
+    sp = {"154": ["17.20", "18.05"], "212": ["16.88", "X"], "87": ["17.95", "17.40"]}
+    for att in range(1, 3):
+        for bib, nm, team in ATHLETES:
+            yield res(results_page("UNOFFICIAL", "Толкание ядра", 15, 1, 1,
+                                   [("", att, bib, nm, team, sp[bib][att - 1], "")]))
+
+    # Прыжок в высоту (условный формат отметок)
+    hj = [("154", "O"), ("212", "XO"), ("87", "XXX")]
+    for bib, mk in hj:
+        nm, team = next((n, t) for b, n, t in ATHLETES if b == bib)
+        yield res(results_page("UNOFFICIAL", "Прыжок в высоту", 20, 1, 1,
+                               [("", 1, bib, nm, team, mk, "")]))

@@ -1,0 +1,206 @@
+"""LimitCollector: приём с Lynx по 127.0.0.1, база, раздача экранам по WebSocket.
+
+Сейчас реализован тип узла field (FieldLynx). Тип finish подключится после
+получения ResulTV.lss и записей .bin фотофиниша.
+Ключ комплекта и выбор сетевого интерфейса (ТЗ, п. 2.1, 2.5) — этап «Сеть».
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import websockets
+
+from ..lynx.fieldlynx import FieldLynxAssembler
+from ..lynx.stream import LynxStreamParser
+from . import demo as demo_mod
+from .rawlog import RawWriter, channel_of, read_records
+from .state import FieldState
+from .store import Store, cleanup_old, day_file
+
+log = logging.getLogger("collector")
+
+
+@dataclass
+class Config:
+    home: Path
+    node: str = "Сектор"
+    kind: str = "field"
+    encoding: str = "auto"
+    host: str = "127.0.0.1"
+    results_port: int = 1956
+    timer_port: int = 1955
+    listen: bool = False               # обратный режим: Сборщик слушает
+    ws_host: str = "0.0.0.0"
+    ws_port: int = 8092
+    keep_days: int | None = 14
+    reconnect: float = 3.0
+    raw: bool = True
+
+
+@dataclass
+class Channel:
+    name: str
+    parser: LynxStreamParser
+    asm: FieldLynxAssembler = field(default_factory=FieldLynxAssembler)
+    frames: int = 0
+    connected: bool = False
+
+
+class Collector:
+    def __init__(self, cfg: Config) -> None:
+        self.cfg = cfg
+        self.data_dir = cfg.home / "data"
+        self.raw_dir = cfg.home / "logs" / "raw"
+        removed = cleanup_old([self.data_dir, self.raw_dir], cfg.keep_days)
+        for f in removed:
+            log.info("cleanup: removed %s", f)
+        self.store = Store(day_file(self.data_dir))
+        self.state = FieldState(self.store, cfg.home / "event_types.json")
+        self.channels = {n: Channel(n, LynxStreamParser(cfg.encoding)) for n in ("results", "timer")}
+        self.clients: set = set()
+        self.seq = 0
+        self._raw: dict[str, RawWriter] = {}
+
+    # ---------- приём ----------
+    def feed(self, channel: str, data: bytes, record: bool = True) -> list[dict]:
+        ch = self.channels[channel]
+        if record and self.cfg.raw:
+            w = self._raw.get(channel) or self._raw.setdefault(
+                channel, RawWriter(self.raw_dir, self.cfg.node, channel))
+            w.write(data)
+        deltas: list[dict] = []
+        try:
+            for item in ch.asm.push(ch.parser.feed(data)):
+                ch.frames += 1
+                deltas.extend(self.state.apply(item))
+        except Exception:                                   # никогда не падаем
+            log.exception("failed to process %d bytes on %s", len(data), channel)
+        if deltas:
+            self._broadcast(deltas)
+        return deltas
+
+    def reset_channel(self, channel: str) -> None:
+        """Новое соединение — новый разборщик (кодировка определяется заново)."""
+        self.channels[channel].parser = LynxStreamParser(self.cfg.encoding)
+        self.channels[channel].asm = FieldLynxAssembler()
+
+    # ---------- раздача ----------
+    def snapshot_msg(self) -> str:
+        return json.dumps({"type": "snapshot", "node": self.cfg.node, "kind": self.cfg.kind,
+                           "seq": self.seq, "data": self.state.snapshot()}, ensure_ascii=False)
+
+    def _broadcast(self, deltas: list[dict]) -> None:
+        self.seq += 1
+        msg = json.dumps({"type": "delta", "seq": self.seq, "items": deltas}, ensure_ascii=False)
+        for ws in list(self.clients):
+            asyncio.ensure_future(self._send(ws, msg))
+
+    async def _send(self, ws, msg: str) -> None:
+        try:
+            await ws.send(msg)
+        except Exception:
+            self.clients.discard(ws)
+
+    async def _ws_handler(self, ws) -> None:
+        await ws.send(self.snapshot_msg())       # сразу полный снимок (ТЗ, п. 5.2)
+        self.clients.add(ws)
+        try:
+            async for raw in ws:
+                try:
+                    msg = json.loads(raw)
+                except ValueError:
+                    continue
+                if msg.get("type") == "snapshot":
+                    await ws.send(self.snapshot_msg())
+                elif msg.get("type") == "status":
+                    await ws.send(json.dumps({"type": "status", **self.status()}, ensure_ascii=False))
+        finally:
+            self.clients.discard(ws)
+
+    def status(self) -> dict:
+        return {"node": self.cfg.node, "kind": self.cfg.kind,
+                "channels": {n: {"connected": c.connected, "frames": c.frames,
+                                 "encoding": c.parser.encoding} for n, c in self.channels.items()},
+                "db": self.store.counts(), "clients": len(self.clients)}
+
+    # ---------- источники ----------
+    async def _connect_loop(self, channel: str, port: int) -> None:
+        """FieldLynx слушает, Сборщик подключается; переподключение каждые 3 сек."""
+        while True:
+            try:
+                reader, writer = await asyncio.open_connection(self.cfg.host, port)
+            except OSError:
+                await asyncio.sleep(self.cfg.reconnect)
+                continue
+            log.info("%s: connected to %s:%d", channel, self.cfg.host, port)
+            await self._pump(channel, reader)
+            writer.close()
+            await asyncio.sleep(self.cfg.reconnect)
+
+    async def _pump(self, channel: str, reader: asyncio.StreamReader) -> None:
+        ch = self.channels[channel]
+        self.reset_channel(channel)
+        ch.connected = True
+        try:
+            while data := await reader.read(65536):
+                self.feed(channel, data)
+        except (ConnectionError, OSError):
+            pass
+        finally:
+            ch.connected = False
+            log.info("%s: disconnected", channel)
+
+    async def _listen(self, channel: str, port: int):
+        async def handle(reader, writer):
+            await self._pump(channel, reader)
+            writer.close()
+        return await asyncio.start_server(handle, self.cfg.host, port)
+
+    async def replay(self, path: Path, speed: float = 1.0, loop: bool = False) -> None:
+        channel = channel_of(path)
+        while True:
+            self.reset_channel(channel)
+            last = 0.0
+            for t, chunk in read_records(path):
+                await asyncio.sleep(max(0.0, (t - last) / speed))
+                last = t
+                self.feed(channel, chunk, record=False)
+            if not loop:
+                return
+
+    async def demo(self, loop: bool = True, fast: bool = False) -> None:
+        while True:
+            for ch in self.channels:
+                self.reset_channel(ch)
+            for step in demo_mod.scenario(fast=fast):
+                await asyncio.sleep(step.delay)
+                self.feed(step.channel, step.data, record=False)
+            if not loop:
+                return
+
+    async def run(self, replay: Path | None = None, speed: float = 1.0,
+                  loop: bool = False, demo: bool = False) -> None:
+        server = await websockets.serve(self._ws_handler, self.cfg.ws_host, self.cfg.ws_port)
+        log.info("WebSocket on %s:%d", self.cfg.ws_host, self.cfg.ws_port)
+        tasks = []
+        if replay:
+            tasks.append(self.replay(replay, speed, loop))
+        elif demo:
+            tasks.append(self.demo(loop=True))
+        elif self.cfg.listen:
+            await self._listen("results", self.cfg.results_port)
+            await self._listen("timer", self.cfg.timer_port)
+        else:
+            tasks += [self._connect_loop("results", self.cfg.results_port),
+                      self._connect_loop("timer", self.cfg.timer_port)]
+        try:
+            if tasks:
+                await asyncio.gather(*tasks)
+            await asyncio.Future()
+        finally:
+            server.close()

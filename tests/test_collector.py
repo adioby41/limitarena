@@ -1,0 +1,160 @@
+import asyncio
+import datetime as dt
+import json
+import os
+import time
+
+import websockets
+
+from limit_arena.collector import demo, event_types
+from limit_arena.collector.__main__ import parse_replay
+from limit_arena.collector.app import Collector, Config
+from limit_arena.collector.rawlog import RawWriter, read_records
+from limit_arena.collector.store import Store, cleanup_old, day_file, reset, restore
+
+
+def page(mark, att=1, bib="154", wind="+0.5", official="UNOFFICIAL", name="Прыжок в длину"):
+    return demo.results_page(official, name, 12, 1, 1,
+                             [("", att, bib, "ДЕМИДИК Д.", "Гродно", mark, wind)]).encode("utf-16le")
+
+
+def make(tmp_path, **kw):
+    return Collector(Config(home=tmp_path, raw=False, **kw))
+
+
+def test_attempt_written_atomically_and_corrected(tmp_path):
+    c = make(tmp_path)
+    c.feed("results", page(""))                       # вызов спортсмена
+    assert c.store.counts()["attempts"] == 0
+    assert c.state.current["bib"] == "154"
+    c.feed("results", page("7.10", wind="+2.4"))
+    c.feed("results", page("7.18", wind="+1.1"))       # исправление той же попытки
+    (a,) = c.store.snapshot()["attempts"]
+    assert (a["attempt"], a["mark"], a["wind"]) == (1, "7.18", "+1.1")
+
+
+def test_subtypes(tmp_path):
+    w = event_types.load_words(None)
+    assert event_types.by_name("Прыжок с шестом", w) == "jump_v"
+    assert event_types.by_name("Тройной прыжок", w) == "jump_h"
+    assert event_types.by_name("Метание молота", w) == "throw"
+    assert event_types.by_name("Long Jump Men", w) == "jump_h"
+    assert event_types.by_marks(["XO"], [""]) == "jump_v"
+    c = make(tmp_path)
+    c.feed("results", page("7.10", name="Вид 5"))       # неизвестное имя -> по ветру
+    assert c.store.snapshot()["events"][0]["subtype"] == "jump_h"
+    c.store.set_subtype(("12", "1", "1"), "throw")      # ручное переопределение держится
+    c.feed("results", page("7.20", att=2, name="Длина"))
+    assert c.store.snapshot()["events"][0]["subtype"] == "throw"
+
+
+def test_full_demo_counts(tmp_path):
+    c = make(tmp_path)
+    for s in demo.scenario(fast=True):
+        c.feed(s.channel, s.data)
+    snap = c.store.snapshot()
+    lj = [a for a in snap["attempts"] if a["event_no"] == "12"]
+    assert len(lj) == 9
+    best = {a["bib"]: a["best"] for a in snap["athletes"] if a["event_no"] == "12"}
+    assert best["154"] == "7.82"
+    ev = {e["event_no"]: e for e in snap["events"]}
+    assert ev["12"]["official"] == 1 and ev["15"]["subtype"] == "throw" and ev["20"]["subtype"] == "jump_v"
+    assert c.state.timer == "0:02"
+
+
+def test_restart_keeps_data(tmp_path):
+    c = make(tmp_path)
+    c.feed("results", page("7.10"))
+    c.store.close()
+    c2 = make(tmp_path)
+    assert c2.store.counts()["attempts"] == 1
+
+
+def test_reset_archive_and_restore(tmp_path):
+    s = Store(day_file(tmp_path / "data"))
+    s.upsert_attempt("12", "1", "154", 1, "7.10", "", False)
+    s, saved = reset(s, archive=True)
+    assert saved.exists() and s.counts()["attempts"] == 0
+    s = restore(s, saved)
+    assert s.counts()["attempts"] == 1
+
+
+def test_cleanup(tmp_path):
+    d = tmp_path / "data"
+    d.mkdir()
+    today = dt.date(2026, 12, 6)
+    for day in ("2026-11-01", "2026-11-30", "2026-12-06"):
+        (d / f"{day}.sqlite").write_text("x")
+    removed = cleanup_old([d], 14, today)
+    assert [f.name for f in removed] == ["2026-11-01.sqlite"]
+    assert cleanup_old([d], None, today) == []
+
+
+def test_raw_roundtrip_and_bin(tmp_path):
+    w = RawWriter(tmp_path, "Сектор 1", "results")
+    w.write(b"abc"); time.sleep(0.01); w.write(b"de")
+    w.close()
+    recs = list(read_records(w.path))
+    assert [r[1] for r in recs] == [b"abc", b"de"] and recs[1][0] > 0
+    b = tmp_path / "x.bin"
+    b.write_bytes(b"z" * 1000)
+    assert b"".join(r[1] for r in read_records(b)) == b"z" * 1000
+
+
+def test_parse_replay():
+    assert parse_replay("rec.raw:4") == (parse_replay("rec.raw")[0], 4.0)
+    p, s = parse_replay(r"C:\logs\rec.raw")
+    assert s == 1.0 and str(p).endswith("rec.raw")
+
+
+async def test_end_to_end_network(tmp_path):
+    """Фальшивый FieldLynx слушает 1956/1955 -> Сборщик подключается -> экран по WS."""
+    steps = list(demo.scenario(fast=True))
+    ready = {"results": asyncio.Event(), "timer": asyncio.Event()}
+    writers = {}
+
+    async def fake(channel, reader, writer):
+        writers[channel] = writer
+        ready[channel].set()
+
+    srv_r = await asyncio.start_server(lambda r, w: fake("results", r, w), "127.0.0.1", 0)
+    srv_t = await asyncio.start_server(lambda r, w: fake("timer", r, w), "127.0.0.1", 0)
+    pr, pt = srv_r.sockets[0].getsockname()[1], srv_t.sockets[0].getsockname()[1]
+    cfg = Config(home=tmp_path, raw=True, results_port=pr, timer_port=pt,
+                 ws_host="127.0.0.1", ws_port=0, reconnect=0.1)
+    col = Collector(cfg)
+    ws_srv = await websockets.serve(col._ws_handler, "127.0.0.1", 0)
+    wsp = ws_srv.sockets[0].getsockname()[1] if hasattr(ws_srv, "sockets") else list(ws_srv.server.sockets)[0].getsockname()[1]
+    tasks = [asyncio.create_task(col._connect_loop("results", pr)),
+             asyncio.create_task(col._connect_loop("timer", pt))]
+    await asyncio.wait_for(asyncio.gather(ready["results"].wait(), ready["timer"].wait()), 5)
+
+    async with websockets.connect(f"ws://127.0.0.1:{wsp}") as ws:
+        first = json.loads(await ws.recv())
+        assert first["type"] == "snapshot" and first["data"]["attempts"] == []
+        for s in steps:
+            w = writers[s.channel]
+            data = s.data
+            for i in range(0, len(data), 7):             # рваная доставка по TCP
+                w.write(data[i:i + 7])
+            await w.drain()
+        got_attempts = 0
+        deadline = time.time() + 5
+        while time.time() < deadline and got_attempts < 9:
+            msg = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            for it in msg.get("items", []):
+                if it["type"] == "attempt" and it["key"][0] == "12":
+                    got_attempts += 1
+        assert got_attempts >= 9
+        await ws.send(json.dumps({"type": "snapshot"}))
+        while True:
+            msg = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            if msg["type"] == "snapshot":
+                break
+        assert len([a for a in msg["data"]["attempts"] if a["event_no"] == "12"]) == 9
+
+    raws = list((tmp_path / "logs" / "raw").glob("*.raw"))
+    assert len(raws) == 2                                # сырая запись обоих каналов
+    for t in tasks:
+        t.cancel()
+    ws_srv.close(); srv_r.close(); srv_t.close()
