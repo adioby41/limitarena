@@ -66,6 +66,27 @@ def main(argv: list[str] | None = None) -> None:
         asyncio.run(Collector(cfg).run(replay=replay, speed=speed, loop=a.loop, demo=a.demo))
     except KeyboardInterrupt:
         pass
+    except OSError as e:
+        if not is_port_busy(e):
+            raise
+        logging.getLogger("collector").error("port busy: %s", e)
+        print(port_busy_text(e))
+        sys.exit(2)
+
+
+def is_port_busy(e: OSError) -> bool:
+    return e.errno in (98, 10048) or getattr(e, "winerror", None) == 10048 or "10048" in str(e)
+
+
+def port_busy_text(e: OSError) -> str:
+    port = next((p for p in ("8092", "2011", "1956", "1955") if p in str(e)), "")
+    return (
+        "\n" + "=" * 60 + "\n"
+        f"ОШИБКА: порт {port} уже занят на этом компьютере.\n\n"
+        "Скорее всего, уже открыт другой Сборщик LIMIT Арена\n"
+        "(например, окно «Демо»). Закройте его и запустите снова.\n\n"
+        "Если окон нет — откройте Диспетчер задач и завершите\n"
+        "LimitCollector.exe.\n" + "=" * 60 + "\n")
 
 
 if __name__ == "__main__":
