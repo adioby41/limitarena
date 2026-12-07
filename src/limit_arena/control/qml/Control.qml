@@ -869,11 +869,11 @@ Rectangle {
                                         Layout.fillWidth: true; spacing: 6
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "Линейка, м: слева"; color: root.muted; font.pixelSize: 13 }
-                                            Field { id: rLo; Layout.preferredWidth: 60; placeholderText: "3"
+                                            Text { text: "Шкала, м: от"; color: root.muted; font.pixelSize: 13 }
+                                            Field { id: rLo; Layout.preferredWidth: 60; placeholderText: "сама"
                                                     text: card.s.ruler && card.s.ruler.from != null ? card.s.ruler.from : "" }
-                                            Text { text: "справа"; color: root.muted; font.pixelSize: 13 }
-                                            Field { id: rHi; Layout.preferredWidth: 60; placeholderText: "10"
+                                            Text { text: "до"; color: root.muted; font.pixelSize: 13 }
+                                            Field { id: rHi; Layout.preferredWidth: 60; placeholderText: "сама"
                                                     text: card.s.ruler && card.s.ruler.to != null ? card.s.ruler.to : "" }
                                             CheckBox { id: rFlip; checked: !!(card.s.ruler && card.s.ruler.flip) }
                                             Text { text: "справа налево"; color: root.muted; font.pixelSize: 13 }
@@ -885,7 +885,7 @@ Rectangle {
                                                 id: rBg
                                                 Layout.fillWidth: true
                                                 readonly property var opts: [""].concat(root.images)
-                                                model: opts.map(function(n) { return n || "без картинки (своя разметка)" })
+                                                model: opts.map(function(n) { return n || "без картинки" })
                                                 currentIndex: Math.max(0, opts.indexOf((card.s.ruler && card.s.ruler.bg) || ""))
                                                 background: Rectangle { radius: 10; color: "#16181A"; border.color: root.line }
                                                 contentItem: Text { leftPadding: 12; text: rBg.displayText; color: root.ecru
@@ -896,8 +896,7 @@ Rectangle {
                                                    onClicked: control.setRuler(card.s.addr, rLo.text, rHi.text, rFlip.checked, rBg.opts[rBg.currentIndex]) }
                                         }
                                         Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 11
-                                               text: "Сколько метров от бруска у левого и правого края ряда табло (замерить у ямы). "
-                                                     + "Картинка фона с уже нарисованной разметкой — свои цифры не рисуются." }
+                                               text: "Пусто — шкала сама: 2 м вокруг попытки и лидера. Можно задать, например, от 7 до 9." }
                                     }
                                     Text { text: card.s.addr + (card.s.version ? "  ·  v" + card.s.version : ""); font.pixelSize: 12
                                            color: card.s.version && typeof appVersion !== "undefined" && card.s.version !== appVersion ? root.red : root.muted }

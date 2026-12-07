@@ -21,12 +21,15 @@ def test_ruler_from_long_jump_stream():
         if it:
             m.apply({"type": "delta", "items": it}, now=t)
             v = ruler_view(m)
-            assert v["mode"] == "ruler" and (v["from"], v["to"]) == (3.0, 10.0)
+            assert v["mode"] == "ruler" and v["to"] - v["from"] >= 2.0
             if v["marks"]:
                 seen.append(v)
     assert seen, "длина в записи есть — на линейке появились метки"
     last = seen[-1]
     assert last["marks"][0]["kind"] == "1" and last["eventName"].startswith("Прыжок в длину")
+    assert "name" not in last["marks"][0]                  # у мест фамилий нет — только результат
+    lead = last["marks"][0]["value"]
+    assert last["from"] <= lead <= last["to"]              # шкала сама вокруг результатов
     ev = next(e for e in m.data["events"] if e.get("subtype") == "jump_h")["event_no"]
     v = ruler_view(m, {str(ev): {"mark": "8.38", "label": "Рекорд РБ"}}, {"from": "2,5", "to": 10.5, "flip": True})
     assert any(x["kind"] == "nr" and x["value"] == 8.38 for x in v["marks"])
@@ -36,6 +39,7 @@ def test_ruler_from_long_jump_stream():
 def test_ruler_empty_scale_outside_horizontal_jumps():
     v = ruler_view(ScreenModel(), {}, {"from": 4, "to": 9})
     assert v["marks"] == [] and (v["from"], v["to"]) == (4.0, 9.0)
+    assert (ruler_view(ScreenModel())["from"], ruler_view(ScreenModel())["to"]) == (6.0, 8.0)
 
 
 def test_records_csv_loaded(tmp_path):
