@@ -845,7 +845,9 @@ Rectangle {
                                             id: grp
                                             Layout.preferredWidth: 130
                                             placeholderText: "без группы"
-                                            text: card.s.group || ""
+                                            // экран обновляется каждую секунду: пока поле в фокусе, не перетирать набранное
+                                            Binding on text { value: card.s.group || ""; when: !grp.activeFocus
+                                                              restoreMode: Binding.RestoreNone }
                                             onAccepted: { control.setGroup(card.s.addr, text); focus = false }
                                             onEditingFinished: if (text !== (card.s.group || "")) control.setGroup(card.s.addr, text)
                                         }
@@ -865,26 +867,33 @@ Rectangle {
                                     }
                                     // линейка вдоль ямы: метры у краёв ряда табло, направление, фон с разметкой
                                     ColumnLayout {
+                                        id: rulerBox
+                                        property bool edit: false          // что-то поменяли — не перетирать до «Сохранить»
                                         visible: card.s.layout === "ruler"
                                         Layout.fillWidth: true; spacing: 6
                                         RowLayout {
                                             Layout.fillWidth: true
                                             Text { text: "Шкала, м — длина: от"; color: root.muted; font.pixelSize: 13 }
                                             Field { id: rLo; Layout.preferredWidth: 52; placeholderText: "5"
-                                                    text: card.s.ruler && card.s.ruler.from != null ? card.s.ruler.from : "" }
+                                                    onTextEdited: rulerBox.edit = true
+                                                    Binding on text { value: card.s.ruler && card.s.ruler.from != null ? String(card.s.ruler.from) : ""; when: !rulerBox.edit; restoreMode: Binding.RestoreNone } }
                                             Text { text: "до"; color: root.muted; font.pixelSize: 13 }
                                             Field { id: rHi; Layout.preferredWidth: 52; placeholderText: "9"
-                                                    text: card.s.ruler && card.s.ruler.to != null ? card.s.ruler.to : "" }
+                                                    onTextEdited: rulerBox.edit = true
+                                                    Binding on text { value: card.s.ruler && card.s.ruler.to != null ? String(card.s.ruler.to) : ""; when: !rulerBox.edit; restoreMode: Binding.RestoreNone } }
                                             Text { text: "тройной: от"; color: root.muted; font.pixelSize: 13 }
                                             Field { id: rLo3; Layout.preferredWidth: 52; placeholderText: "11"
-                                                    text: card.s.ruler && card.s.ruler.from3 != null ? card.s.ruler.from3 : "" }
+                                                    onTextEdited: rulerBox.edit = true
+                                                    Binding on text { value: card.s.ruler && card.s.ruler.from3 != null ? String(card.s.ruler.from3) : ""; when: !rulerBox.edit; restoreMode: Binding.RestoreNone } }
                                             Text { text: "до"; color: root.muted; font.pixelSize: 13 }
                                             Field { id: rHi3; Layout.preferredWidth: 52; placeholderText: "18"
-                                                    text: card.s.ruler && card.s.ruler.to3 != null ? card.s.ruler.to3 : "" }
+                                                    onTextEdited: rulerBox.edit = true
+                                                    Binding on text { value: card.s.ruler && card.s.ruler.to3 != null ? String(card.s.ruler.to3) : ""; when: !rulerBox.edit; restoreMode: Binding.RestoreNone } }
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            CheckBox { id: rFlip; checked: !!(card.s.ruler && card.s.ruler.flip) }
+                                            CheckBox { id: rFlip; onToggled: rulerBox.edit = true
+                                                       Binding on checked { value: !!(card.s.ruler && card.s.ruler.flip); when: !rulerBox.edit; restoreMode: Binding.RestoreNone } }
                                             Text { text: "метры растут справа налево"; color: root.muted; font.pixelSize: 13 }
                                         }
                                         RowLayout {
@@ -895,14 +904,17 @@ Rectangle {
                                                 Layout.fillWidth: true
                                                 readonly property var opts: [""].concat(root.images)
                                                 model: opts.map(function(n) { return n || "без картинки" })
-                                                currentIndex: Math.max(0, opts.indexOf((card.s.ruler && card.s.ruler.bg) || ""))
+                                                onActivated: rulerBox.edit = true
+                                                Binding on currentIndex { value: Math.max(0, rBg.opts.indexOf((card.s.ruler && card.s.ruler.bg) || ""))
+                                                                          when: !rulerBox.edit; restoreMode: Binding.RestoreNone }
                                                 background: Rectangle { radius: 10; color: "#16181A"; border.color: root.line }
                                                 contentItem: Text { leftPadding: 12; text: rBg.displayText; color: root.ecru
                                                                     font.pixelSize: 13; verticalAlignment: Text.AlignVCenter
                                                                     elide: Text.ElideRight }
                                             }
                                             Pill { label: "Сохранить"; active: true
-                                                   onClicked: control.setRuler(card.s.addr, rLo.text, rHi.text, rLo3.text, rHi3.text, rFlip.checked, rBg.opts[rBg.currentIndex]) }
+                                                   onClicked: { control.setRuler(card.s.addr, rLo.text, rHi.text, rLo3.text, rHi3.text, rFlip.checked, rBg.opts[rBg.currentIndex])
+                                                              rulerBox.edit = false } }
                                         }
                                         Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 11
                                                text: "Шкала постоянная, выставляется до соревнований: видно, на сколько улетел спортсмен. Пусто — 5–9 м и 11–18 м." }
