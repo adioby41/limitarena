@@ -869,14 +869,23 @@ Rectangle {
                                         Layout.fillWidth: true; spacing: 6
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: "Шкала, м: от"; color: root.muted; font.pixelSize: 13 }
-                                            Field { id: rLo; Layout.preferredWidth: 60; placeholderText: "сама"
+                                            Text { text: "Шкала, м — длина: от"; color: root.muted; font.pixelSize: 13 }
+                                            Field { id: rLo; Layout.preferredWidth: 52; placeholderText: "5"
                                                     text: card.s.ruler && card.s.ruler.from != null ? card.s.ruler.from : "" }
                                             Text { text: "до"; color: root.muted; font.pixelSize: 13 }
-                                            Field { id: rHi; Layout.preferredWidth: 60; placeholderText: "сама"
+                                            Field { id: rHi; Layout.preferredWidth: 52; placeholderText: "9"
                                                     text: card.s.ruler && card.s.ruler.to != null ? card.s.ruler.to : "" }
+                                            Text { text: "тройной: от"; color: root.muted; font.pixelSize: 13 }
+                                            Field { id: rLo3; Layout.preferredWidth: 52; placeholderText: "11"
+                                                    text: card.s.ruler && card.s.ruler.from3 != null ? card.s.ruler.from3 : "" }
+                                            Text { text: "до"; color: root.muted; font.pixelSize: 13 }
+                                            Field { id: rHi3; Layout.preferredWidth: 52; placeholderText: "18"
+                                                    text: card.s.ruler && card.s.ruler.to3 != null ? card.s.ruler.to3 : "" }
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
                                             CheckBox { id: rFlip; checked: !!(card.s.ruler && card.s.ruler.flip) }
-                                            Text { text: "справа налево"; color: root.muted; font.pixelSize: 13 }
+                                            Text { text: "метры растут справа налево"; color: root.muted; font.pixelSize: 13 }
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
@@ -893,10 +902,10 @@ Rectangle {
                                                                     elide: Text.ElideRight }
                                             }
                                             Pill { label: "Сохранить"; active: true
-                                                   onClicked: control.setRuler(card.s.addr, rLo.text, rHi.text, rFlip.checked, rBg.opts[rBg.currentIndex]) }
+                                                   onClicked: control.setRuler(card.s.addr, rLo.text, rHi.text, rLo3.text, rHi3.text, rFlip.checked, rBg.opts[rBg.currentIndex]) }
                                         }
                                         Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 11
-                                               text: "Пусто — шкала сама: 2 м вокруг попытки и лидера. Можно задать, например, от 7 до 9." }
+                                               text: "Шкала постоянная, выставляется до соревнований: видно, на сколько улетел спортсмен. Пусто — 5–9 м и 11–18 м." }
                                     }
                                     Text { text: card.s.addr + (card.s.version ? "  ·  v" + card.s.version : ""); font.pixelSize: 12
                                            color: card.s.version && typeof appVersion !== "undefined" && card.s.version !== appVersion ? root.red : root.muted }

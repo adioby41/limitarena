@@ -121,24 +121,42 @@ Item {
         }
     }
 
-    // метки 2, 3 мест и рекорда РБ — кружок на шкале с результатом над ним
+    // метки 2, 3 мест и рекорда РБ: близкие — во второй ряд, чтобы не налезали
+    readonly property var badges: {
+        var ms = r.marks.filter(function(m) { return m.kind !== "1" })
+                 .sort(function(a, b) { return a.value - b.value });
+        // близкие ярлыки раздвигаются вбок (у каждого своя черта к месту и свой цвет)
+        var end = -1e9, out = [];
+        for (var i = 0; i < ms.length; i++) {
+            var x = r.xOf(Math.max(r.lo, Math.min(r.hi, ms[i].value)));
+            var w = ((ms[i].mark.length + 4) * 13 + 14) * r.k;
+            var left = Math.max(x - w / 2, end + 6 * r.k);
+            end = left + w;
+            out.push({ m: ms[i], left: left, w: w });
+        }
+        return out;
+    }
     Repeater {
-        model: r.marks.filter(function(m) { return m.kind !== "1" })
+        model: r.badges
         Item {
-            readonly property bool nr: modelData.kind === "nr"
-            readonly property bool inside: r.inRange(modelData.value)
-            readonly property color col: nr ? r.red : "#C9CDE6"
-            readonly property real xx: inside ? r.xOf(modelData.value) : (modelData.value > r.hi !== !!view.flip ? r.x1 : r.x0)
+            readonly property var d: modelData.m
+            readonly property real bx: modelData.left
+            readonly property bool nr: d.kind === "nr"
+            readonly property bool inside: r.inRange(d.value)
+            readonly property color col: nr ? r.red : (d.kind === "2" ? "#D3D8DE" : "#D99A62")
+            readonly property real xx: inside ? r.xOf(d.value) : (d.value > r.hi !== !!view.flip ? r.x1 : r.x0)
             // черта через полосы до низа — видно, сколько не хватает
             Rectangle { visible: inside; x: xx - width / 2; y: r.lineY + 40 * r.k; width: Math.max(2, 3 * r.k)
                         height: r.height - y; color: col; opacity: 0.9 }
+            Rectangle { visible: inside; x: xx - width / 2; y: r.lineY - 4 * r.k; width: Math.max(2, 3 * r.k)
+                        height: 8 * r.k; color: col }
             Rectangle {
-                x: Math.max(r.x0 - 20 * r.k, Math.min(r.x1 + 20 * r.k - width, xx - width / 2)); y: r.lineY - 30 * r.k
+                x: Math.max(r.x0 - 20 * r.k, Math.min(r.x1 + 20 * r.k - width, bx)); y: r.lineY - 32 * r.k
                 width: lbl.implicitWidth + 14 * r.k; height: 28 * r.k; radius: 14 * r.k
                 color: col
                 Text { id: lbl; anchors.centerIn: parent
-                       readonly property bool toRight: modelData.value > r.hi !== !!view.flip
-                       text: (inside ? "" : (toRight ? "" : "◀ ")) + (nr ? "РБ " : modelData.kind + " · ") + modelData.mark
+                       readonly property bool toRight: d.value > r.hi !== !!view.flip
+                       text: (inside ? "" : (toRight ? "" : "◀ ")) + (nr ? "РБ " : d.kind + " · ") + d.mark
                              + (inside ? "" : (toRight ? " ▶" : ""))
                        color: nr ? "#FFFFFF" : r.navy; font.family: r.fnt; font.pixelSize: 24 * r.k }
             }

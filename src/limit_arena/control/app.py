@@ -273,14 +273,15 @@ class ControlBridge(QObject):
         for a in self._targets(target):
             self.core.send(a, {"cmd": "resume"})
 
-    @Slot(str, str, str, bool, str)
-    def setRuler(self, addr: str, lo: str, hi: str, flip: bool, bg: str) -> None:
+    @Slot(str, str, str, str, str, bool, str)
+    def setRuler(self, addr: str, lo: str, hi: str, lo3: str, hi3: str, flip: bool, bg: str) -> None:
         def num(x):
             try:
                 return float(str(x).replace(",", "."))
             except ValueError:
                 return None
-        self.core.set_ruler(addr, {"from": num(lo), "to": num(hi), "flip": bool(flip), "bg": bg})
+        self.core.set_ruler(addr, {"from": num(lo), "to": num(hi), "from3": num(lo3), "to3": num(hi3),
+                                   "flip": bool(flip), "bg": bg})
 
     @Slot(str, str)
     def queueOp(self, target: str, op: str) -> None:

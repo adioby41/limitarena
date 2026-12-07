@@ -386,7 +386,7 @@ class ControlCore:
         """Шкала линейки: метры у левого и правого края, направление, картинка фона."""
         if cfg.get("bg"):
             self.send_media(addr, cfg["bg"], fetch_only=True)
-        self.send(addr, {"cmd": "ruler", **{k: cfg[k] for k in ("from", "to", "flip", "bg") if k in cfg}})
+        self.send(addr, {"cmd": "ruler", **{k: cfg[k] for k in ("from", "to", "from3", "to3", "flip", "bg") if k in cfg}})
 
     def intro_step(self, addr: str, step: str) -> None:
         self.send(addr, {"cmd": "intro", "step": step})

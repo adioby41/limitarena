@@ -251,7 +251,7 @@ class ScreenApp:
                         "connected": self.model.connected}
         # Контроллеру — что показано сейчас (тот же кадр рисуется у него в предпросмотре)
         self.client.status = {"locked": not self._lic_ok,
-                              "ruler": {k: self.ruler.get(k) for k in ("from", "to", "flip", "bg")}
+                              "ruler": {k: self.ruler.get(k) for k in ("from", "to", "from3", "to3", "flip", "bg")}
                               if self.layout == "ruler" else {},"view": view, "connected": self.model.connected, "node": self.model.node,
                               "kind": self.model.kind,
                               "override": "item" if origin == "pin" else (self.model.override or {}).get("widget", ""),
@@ -357,7 +357,7 @@ class ScreenApp:
                 p["step"] = max(-1, min(st, n))
                 log.info("представление: шаг %d из %d", p["step"], n)
         elif cmd == "ruler":                   # линейка: рекорды по видам, шкала ямы
-            for k in ("records", "from", "to", "flip", "bg"):
+            for k in ("records", "from", "to", "from3", "to3", "flip", "bg"):
                 if k in msg:
                     self.ruler[k] = msg[k]
             self.on_settings(ruler=self.ruler)

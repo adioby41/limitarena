@@ -295,12 +295,15 @@ def _names(name) -> dict:
 
 
 # ---------- линейка вдоль ямы (прыжки в длину и тройной) ----------
+RULER_DEFAULT = {"long": (5.0, 9.0), "triple": (11.0, 18.0)}
+
+
 def ruler_view(m: ScreenModel, records: dict | None = None, cfg: dict | None = None) -> dict:
     """Линейка (длина, тройной) на ряду табло: увеличенная шкала вокруг результатов, сверху результат попытки
     с ветром, полосы попытки и лидера, метки 2 и 3 мест и рекорда РБ (без фамилий).
-    Шкала подбирается сама (2 м вокруг результатов); cfg {"from": 7, "to": 9} — задать вручную.
+    Шкала стационарная, выставляется до соревнований: cfg {"from": 5, "to": 9} — длина,
+    {"from3": 11, "to3": 18} — тройной; не задана — RULER_DEFAULT.
     Не длина и не тройной — пустая шкала."""
-    import math
     cfg = cfg or {}
     out = {"mode": "ruler", "eventName": "", "flip": bool(cfg.get("flip")), "bg": cfg.get("bg") or "",
            "marks": [], "current": None}
@@ -332,15 +335,10 @@ def ruler_view(m: ScreenModel, records: dict | None = None, cfg: dict | None = N
                    "team": me.get("team") or card.get("team") or "", "place": me.get("place") or "",
                    "attempt": card.get("attempt") or 0, "wind": card.get("wind") or ""}
         out["eventName"] = event_title(ev.get("name", ""))
-    lo, hi = _float(cfg.get("from")), _float(cfg.get("to"))
+    # шкала стационарная: выставляется до соревнований, своя для длины и для тройного
+    triple = "тройн" in (out["eventName"] or "").lower()
+    lo, hi = (_float(cfg.get("from3")), _float(cfg.get("to3"))) if triple else (_float(cfg.get("from")), _float(cfg.get("to")))
     if lo is None or hi is None or hi - lo < 0.5:
-        # 2 м вокруг попытки и лидера (2 и 3 места — если влезают); рекорд — стрелкой, если далеко
-        core = [x["value"] for x in marks if x["kind"] in ("1",)] + ([cur["value"]] if cur and cur["value"] else [])
-        vals = core or [x["value"] for x in marks if x["kind"] != "nr"]
-        if vals:
-            lo = math.floor((min(vals) - 0.3) * 5) / 5          # края — на подписи (через 20 см)
-            hi = max(lo + 2.0, math.ceil((max(vals) + 0.3) * 5) / 5)
-        else:
-            lo, hi = 6.0, 8.0
+        lo, hi = RULER_DEFAULT["triple" if triple else "long"]
     out.update({"from": lo, "to": hi, "marks": marks, "current": cur})
     return out
