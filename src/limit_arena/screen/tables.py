@@ -331,12 +331,13 @@ def ruler_view(m: ScreenModel, records: dict | None = None, cfg: dict | None = N
         res = card.get("result") or card.get("last_mark") or ""
         v = mark_value(res)
         cur = {"kind": "cur", "value": v, "mark": f"{v:.2f}" if v else (res or ""),
-               "name": _names(card.get("name") or "")["surname"], "attempt": card.get("attempt") or 0}
+               "name": _names(card.get("name") or "")["surname"], "attempt": card.get("attempt") or 0,
+               "wind": card.get("wind") or ""}
         same = next((x for x in marks if x["kind"] not in ("nr", "cur") and x["name"] == cur["name"]
                      and x["value"] == v), None)
         if same is not None:
-            same["cur"] = True                 # прыгнул на своё место в тройке — мигает его ярлык
-        elif v:
-            marks.append(cur)
+            same["cur"] = True                 # прыгнул на своё место в тройке — мигает его метка
+        if v:
+            marks.append(cur)                  # результат попытки — крупно сверху, над своим местом
     out.update(eventName=event_title(ev.get("name", "")), marks=marks, current=cur)
     return out
