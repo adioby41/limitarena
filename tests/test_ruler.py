@@ -54,3 +54,14 @@ def test_flags_off_removes_team_badges_everywhere():
     v = {"mode": "field", "flag": "Br", "flagLabel": "БРЕ", "rows": [{"flag": "Mn", "flagLabel": "МИН", "name": "А"}]}
     out = _no_flags(v)
     assert out["flag"] == "" and out["flagLabel"] == "" and out["rows"][0] == {"flag": "", "flagLabel": "", "name": "А"}
+
+
+def test_countdown_override_and_auto_return():
+    import json
+    from limit_arena.screen.model import ScreenModel
+    m = ScreenModel()
+    m.command("countdown", json.dumps({"title": "Бег 100 м", "at": 1000.0}), now=900)
+    v = m._override_view({"connected": True}, 950)
+    assert v["mode"] == "countdown" and v["at"] == 1000.0 and v["title"] == "Бег 100 м"
+    assert m._override_view({}, 1005)["mode"] == "countdown"      # «СТАРТ» 10 с
+    assert m._override_view({}, 1011) is None                       # и снова live

@@ -49,6 +49,7 @@ VIEWS = [
               {"place": "3", "surname": "ШАГОВА", "result": "7.63"}]},
     {"mode": "text", "text": "Награждение через 10 минут", "connected": True},
     {"mode": "blank", "connected": True},
+    {"mode": "countdown", "title": "Бег 100 м · Женщины", "at": 4102444800, "connected": True},
     {"mode": "ruler", "from": 3, "to": 10, "flip": False, "bg": "", "eventName": "Прыжок в длину", "connected": True,
      "marks": [{"kind": "1", "value": 8.0, "mark": "8.00"}, {"kind": "2", "value": 7.5, "mark": "7.50"},
                {"kind": "nr", "value": 8.38, "mark": "8.38"}],

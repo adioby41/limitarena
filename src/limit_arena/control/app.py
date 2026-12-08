@@ -19,6 +19,7 @@ SCREEN_ASSETS = HERE.parent / "screen" / "assets"
 
 
 BIG_GROUP = "Большой экран"      # группа есть всегда: большие экраны входят сами, туда идут рекомендации
+SMALL_GROUP = "Маленький экран"  # LED-табло секторов, финиша, линейка — входят сами
 
 
 class ControlBridge(QObject):
@@ -84,7 +85,7 @@ class ControlBridge(QObject):
     def get_groups(self):
         """Группы: созданные кнопкой «+ Группа» и те, что уже стоят у экранов (без повторов по регистру)."""
         out, low = [], set()
-        for g in [BIG_GROUP] + self._saved_groups() + self.core.groups():
+        for g in [BIG_GROUP, SMALL_GROUP] + self._saved_groups() + self.core.groups():
             if g and g.lower() not in low:
                 low.add(g.lower())
                 out.append(g)
@@ -112,7 +113,7 @@ class ControlBridge(QObject):
     def removeGroup(self, name: str) -> None:
         """Убрать группу: из списка и с экранов, где она стоит («Большой экран» — постоянная)."""
         from PySide6.QtCore import QSettings
-        if name == BIG_GROUP:
+        if name in (BIG_GROUP, SMALL_GROUP):
             return
         QSettings("LIMIT", "Controller").setValue("groups", [g for g in self._saved_groups() if g != name])
         for a, st in list(self.core.screens.items()):
@@ -312,6 +313,35 @@ class ControlBridge(QObject):
         if imgs:
             for a in self._targets(target):
                 self.core.show_item(a, {"what": "slider", "items": imgs, "sec": 6})
+
+    @Slot(str, str, float)
+    def showSlider(self, target: str, names_json: str, sec: float) -> None:
+        """Слайдер из выбранных логотипов."""
+        names = [n for n in json.loads(names_json or "[]") if n in self.core.media_files()]
+        if names:
+            for a in self._targets(target):
+                self.core.show_item(a, {"what": "slider", "items": names, "sec": max(2.0, float(sec or 6))})
+
+    @Slot(str, str, str, result=str)
+    def countdown(self, target: str, title: str, when: str) -> str:
+        """Отсчёт до начала вида: when — минуты («5») или время старта («14:30»). "" — запущен."""
+        import datetime as _dt
+        import time as _t
+        w = when.strip().replace(".", ":")
+        try:
+            if ":" in w:
+                hh, mm = (int(x) for x in w.split(":")[:2])
+                now = _dt.datetime.now()
+                at = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+                if at < now - _dt.timedelta(minutes=1):
+                    at += _dt.timedelta(days=1)
+                at_ts = at.timestamp()
+            else:
+                at_ts = _t.time() + float(w.replace(",", ".")) * 60
+        except ValueError:
+            return "Минуты (5) или время старта (14:30)"
+        self.core.countdown(self._targets(target), title.strip(), at_ts)
+        return ""
 
     @Slot(str, str)
     def startIntro(self, target: str, item_json: str) -> None:

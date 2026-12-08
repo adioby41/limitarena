@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import json
 import time
 import re
 from dataclasses import dataclass, field
@@ -237,7 +238,7 @@ class ScreenModel:
                          "best": best or cur.get("best", "")}
 
     # ---------- команды Контроллера ----------
-    OVERRIDES = ("winner", "top3", "blank", "text", "logo", "media")
+    OVERRIDES = ("winner", "top3", "blank", "text", "logo", "media", "countdown")
 
     def command(self, widget: str, text: str = "", now: float | None = None) -> None:
         """widget: winner | top3 | blank | text | logo | live (снять команду, вернуть live)."""
@@ -254,6 +255,11 @@ class ScreenModel:
         """Итоги, включённые вручную, сами снимаются со стартом следующего забега / вызовом
         следующего вида (ТЗ п. 6.10). Текст, логотип и «пусто» держатся до команды «live»."""
         o = self.override
+        if o and o["widget"] == "countdown":           # отсчёт: «СТАРТ» 10 с — и снова live
+            try:
+                return now > float(json.loads(o.get("text") or "{}").get("at", 0)) + 10
+            except (ValueError, TypeError):
+                return True
         if not o or o["widget"] not in ("winner", "top3"):
             return False
         if self.kind == "finish":
@@ -362,6 +368,12 @@ class ScreenModel:
             return {**base, "mode": "text", "text": o.get("text", ""), "override": w}
         if w == "blank":
             return {**base, "mode": "blank", "override": w}
+        if w == "countdown":                             # обратный отсчёт до начала вида
+            try:
+                c = json.loads(o.get("text") or "{}")
+            except ValueError:
+                c = {}
+            return {**base, "mode": "countdown", "title": c.get("title", ""), "at": float(c.get("at") or 0), "override": w}
         if w == "media":
             name = o.get("text", "")
             kind = "video" if name.lower().rsplit(".", 1)[-1] in ("mp4", "mov", "m4v", "webm", "avi", "mkv", "wmv") else "image"

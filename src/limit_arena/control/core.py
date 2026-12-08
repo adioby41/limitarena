@@ -117,6 +117,12 @@ class ControlCore:
             msg["at"] = at + self.clock_offset.get(addr, 0.0)
         self.send(addr, msg)
 
+    def countdown(self, addrs: list[str], title: str, at: float) -> None:
+        """Обратный отсчёт до начала вида: at — по часам Контроллера, каждому экрану — на его часы."""
+        for a in addrs:
+            txt = json.dumps({"title": title, "at": at + self.clock_offset.get(a, 0.0)}, ensure_ascii=False)
+            self.send(a, {"cmd": "show", "widget": "countdown", "text": txt})
+
     def media_together(self, addrs: list[str], name: str) -> None:
         """Картинка/видео на несколько экранов — старт в одну и ту же секунду на всех."""
         at = time.time() + self.MEDIA_LEAD
@@ -582,9 +588,10 @@ class ControlCore:
                                 await ws.send(json.dumps({"cmd": "licence", "code": self.licence_code}))
                                 log.info("licence -> screen %s", addr)
                             st = self.screens.setdefault(addr, {"addr": addr})
-                            if msg.get("layout") == "big" and not msg.get("group") and not st.get("_big_grouped"):
-                                st["_big_grouped"] = True          # большой экран — сразу в свою группу
-                                await ws.send(json.dumps({"cmd": "group", "group": "Большой экран"}, ensure_ascii=False))
+                            if msg.get("layout") and not msg.get("group") and not st.get("_big_grouped"):
+                                st["_big_grouped"] = True          # экран без группы — сразу в свою
+                                g = "Большой экран" if msg.get("layout") == "big" else "Маленький экран"
+                                await ws.send(json.dumps({"cmd": "group", "group": g}, ensure_ascii=False))
                             st.update(msg, online=True, seen=time.time())
                             self.version += 1
             except (OSError, asyncio.TimeoutError, websockets.exceptions.WebSocketException) as e:

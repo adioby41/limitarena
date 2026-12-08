@@ -52,6 +52,8 @@ Rectangle {
         return o;
     }
     // одинаково на всех экранах группы (на связи) — эта кнопка горит, пока кто-то не переключится
+    // вид группы: all — все экраны; big — «Большой экран»; small — «Маленький экран» и свои группы
+    readonly property string gkind: group === "" ? "all" : (group === "Большой экран" ? "big" : "small")
     readonly property string groupShown: {
         var keys = screens.filter(function(s) { return s.online && (group === "" || s.group === group) })
                           .map(shownKey);
@@ -720,16 +722,29 @@ Rectangle {
                 Text { text: (root.group === "" ? "ВСЕ ЭКРАНЫ" : root.group.toUpperCase()) + " · " + root.shown
                        color: root.muted; font.family: root.head; font.pixelSize: 16; height: 34
                        verticalAlignment: Text.AlignVCenter; width: Math.min(implicitWidth, 220); elide: Text.ElideRight }
-                Repeater {
-                    model: root.widgets
-                    Pill { label: modelData[1]; active: root.groupShown === modelData[0]
-                           onClicked: root.guard(root.group, modelData[0], "") }
-                }
-                Pill { label: "Логотипы"; active: root.groupShown === "logos"; onClicked: root.guard(root.group, "logos", "") }
-                Pill { label: "Медиа…"; active: root.groupShown === "media"
+                // набор кнопок по виду группы: все экраны / большой / маленькие (и свои группы)
+                Pill { label: "Live"; active: root.groupShown === "live"; onClicked: root.guard(root.group, "live", "") }
+                Pill { visible: root.gkind === "small"; label: "Слайдер…"; active: root.groupShown === "logos"
+                       onClicked: slidePop.openFor("group:" + root.group, root.group) }
+                Pill { visible: root.gkind !== "all"; label: "Медиа…"; active: root.groupShown === "media"
                        onClicked: mediaPop.openFor("group:" + root.group, root.group || "все экраны") }
-                Pill { label: "Таблицы…"; onClicked: progPop.openTables("group:" + root.group, root.group || "все экраны") }
-                Pill { label: "Программа"; onClicked: progPop.openFor("group:" + root.group, root.group || "все экраны", null) }
+                Pill { id: planBtn; visible: root.gkind === "big"; label: "План ▾"; onClicked: planPop.open() }
+                Popup {
+                    id: planPop
+                    parent: planBtn; y: planBtn.height + 4; margins: 8; padding: 8
+                    background: Rectangle { radius: 12; color: "#24282C"; border.color: root.line }
+                    Column {
+                        spacing: 6
+                        Pill { width: 200; label: "Таблицы…"; onClicked: { planPop.close(); progPop.openTables("group:" + root.group, root.group) } }
+                        Pill { width: 200; label: "Программа…"; onClicked: { planPop.close(); progPop.openFor("group:" + root.group, root.group, null) } }
+                        Pill { width: 200; label: "Расписание…"; onClicked: { planPop.close(); schedPop.openFor("group:" + root.group, root.group, []) } }
+                        Pill { width: 200; label: "Текст…"; onClicked: { planPop.close(); allText.forceActiveFocus() } }
+                    }
+                }
+                Pill { visible: root.gkind !== "big"; label: "LIMIT"; active: root.groupShown === "logo"
+                       onClicked: root.guard(root.group, "logo", "") }
+                Pill { visible: root.gkind !== "big"; label: "Пусто"; active: root.groupShown === "blank"
+                       onClicked: root.guard(root.group, "blank", "") }
                 Pill { label: "▶ Продолжить программу"
                        visible: root.screens.some(function(x) { return (root.group === "" || x.group === root.group)
                                                                 && x.program && x.program.paused })
@@ -738,7 +753,6 @@ Rectangle {
                        visible: root.screens.some(function(x) { return (root.group === "" || x.group === root.group)
                                                                 && x.program && x.program.queue && x.program.queue.length })
                        onClicked: control.stopQueue("group:" + root.group) }
-                Pill { label: "Расписание"; onClicked: schedPop.openFor("group:" + root.group, root.group || "все экраны", []) }
                 Row {
                     spacing: 8
                     Field {
@@ -984,21 +998,22 @@ Rectangle {
                                     Text { text: card.s.addr + (card.s.version ? "  ·  v" + card.s.version : ""); font.pixelSize: 12
                                            color: card.s.version && typeof appVersion !== "undefined" && card.s.version !== appVersion ? root.red : root.muted }
                                 }
-                                // главное — на виду; остальное в «Ещё ▾»
+                                // экран отдельно: всё, что нужно табло; для большого — ещё таблицы и план в «Ещё ▾»
                                 Flow {
                                     Layout.fillWidth: true
                                     spacing: 8
-                                    Repeater {
-                                        model: root.widgets.slice(0, 3)
-                                        Pill {
-                                            label: modelData[1]
-                                            active: modelData[0] === "live" ? root.shownKey(card.s) === "live" : card.s.override === modelData[0]
-                                            onClicked: control.show(card.s.addr, modelData[0], "")
-                                        }
-                                    }
-                                    Pill { label: "Таблицы…"; onClicked: progPop.openTables(card.s.addr, card.s.name) }
-                                    Pill { label: "Представление…"; onClicked: progPop.openIntro(card.s.addr, card.s.name) }
-                                    Pill { id: moreBtn; label: "Ещё ▾"; onClicked: morePop.open() }
+                                    Pill { label: "Live"; active: root.shownKey(card.s) === "live"; onClicked: control.show(card.s.addr, "live", "") }
+                                    Pill { label: "Победитель"; active: card.s.override === "winner"; onClicked: control.show(card.s.addr, "winner", "") }
+                                    Pill { label: "Топ-3"; active: card.s.override === "top3"; onClicked: control.show(card.s.addr, "top3", "") }
+                                    Pill { label: "Слайдер…"; active: card.s.override === "item" && card.s.view && card.s.view.mode === "slider"
+                                           onClicked: slidePop.openFor(card.s.addr, card.s.name) }
+                                    Pill { label: "Медиа…"; active: card.s.override === "media"; onClicked: mediaPop.openFor(card.s.addr, card.s.name) }
+                                    Pill { label: "Текст…"; active: card.s.override === "text"
+                                           onClicked: { card.showText = true; txt.forceActiveFocus() } }
+                                    Pill { label: "Отсчёт…"; active: card.s.override === "countdown"; onClicked: cdPop.openFor(card.s.addr, card.s.name) }
+                                    Pill { label: "LIMIT"; active: card.s.override === "logo"; onClicked: control.show(card.s.addr, "logo", "") }
+                                    Pill { label: "Пусто"; active: card.s.override === "blank"; onClicked: control.show(card.s.addr, "blank", "") }
+                                    Pill { id: moreBtn; visible: card.s.layout === "big"; label: "Ещё ▾"; onClicked: morePop.open() }
                                 }
                                 Popup {
                                     id: morePop
@@ -1008,17 +1023,8 @@ Rectangle {
                                     background: Rectangle { radius: 12; color: "#24282C"; border.color: root.line }
                                     Column {
                                         spacing: 6
-                                        Pill { width: 200; label: "Логотип"; active: card.s.override === "logo"
-                                               onClicked: { control.show(card.s.addr, "logo", ""); morePop.close() } }
-                                        Pill { width: 200; label: "Пусто"; active: card.s.override === "blank"
-                                               onClicked: { control.show(card.s.addr, "blank", ""); morePop.close() } }
-                                        Pill { width: 200; label: "Логотипы (слайдер)"
-                                               active: card.s.override === "item" && card.s.view && card.s.view.mode === "slider"
-                                               onClicked: { control.showLogos(card.s.addr); morePop.close() } }
-                                        Pill { width: 200; label: "Картинка / видео…"; active: card.s.override === "media"
-                                               onClicked: { morePop.close(); mediaPop.openFor(card.s.addr, card.s.name) } }
-                                        Pill { width: 200; label: "Текст…"; active: card.s.override === "text"
-                                               onClicked: { morePop.close(); card.showText = true; txt.forceActiveFocus() } }
+                                        Pill { width: 200; label: "Таблицы…"; onClicked: { morePop.close(); progPop.openTables(card.s.addr, card.s.name) } }
+                                        Pill { width: 200; label: "Представление…"; onClicked: { morePop.close(); progPop.openIntro(card.s.addr, card.s.name) } }
                                         Pill { width: 200
                                                label: "Программа" + ((card.s.program && card.s.program.queue.length) ? " · " + card.s.program.queue.length : "") + "…"
                                                onClicked: { morePop.close(); progPop.openFor(card.s.addr, card.s.name, card.s.program) } }
@@ -1108,6 +1114,92 @@ Rectangle {
         }
     }
 
+    // ---------- слайдер: какие логотипы показывать ----------
+    Popup {
+        id: slidePop
+        objectName: "slidePop"
+        property string target: ""
+        property string title: ""
+        property var picked: []
+        function openFor(t, ttl) { target = t; title = ttl; picked = root.images.slice(); open() }
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(560, root.width - 40); height: Math.min(560, root.height - 60); modal: true; padding: 18
+        background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
+        ColumnLayout {
+            anchors.fill: parent; spacing: 10
+            Text { text: "СЛАЙДЕР · " + (slidePop.title || "экран").toUpperCase(); color: root.ecru; font.family: root.head; font.pixelSize: 18 }
+            Text { visible: !root.images.length; color: root.muted; font.pixelSize: 13; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                   text: "Картинок нет: добавьте логотипы в «Медиа…» (png, jpg)." }
+            RowLayout {
+                Pill { height: 30; label: "Все"; onClicked: slidePop.picked = root.images.slice() }
+                Pill { height: 30; label: "Ни одного"; onClicked: slidePop.picked = [] }
+                Item { Layout.fillWidth: true }
+                Text { text: "секунд на логотип"; color: root.muted; font.pixelSize: 13 }
+                Field { id: slideSec; Layout.preferredWidth: 50; text: "6" }
+            }
+            ListView {
+                Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 4
+                model: root.images
+                delegate: Rectangle {
+                    width: ListView.view.width; height: 44; radius: 8; color: "#16181A"
+                    readonly property bool on: slidePop.picked.indexOf(modelData) >= 0
+                    border.color: on ? root.lime : root.line
+                    Row {
+                        anchors.verticalCenter: parent.verticalCenter; x: 10; spacing: 10
+                        Rectangle { width: 18; height: 18; radius: 4; anchors.verticalCenter: parent.verticalCenter
+                                    color: parent.parent.on ? root.lime : "transparent"; border.color: root.lime }
+                        Text { text: modelData; color: root.ecru; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
+                    }
+                    MouseArea { anchors.fill: parent
+                                onClicked: { var p = slidePop.picked.slice(), i = p.indexOf(modelData)
+                                             if (i >= 0) p.splice(i, 1); else p.push(modelData); slidePop.picked = p } }
+                }
+            }
+            RowLayout {
+                Item { Layout.fillWidth: true }
+                Pill { label: "Отмена"; onClicked: slidePop.close() }
+                Pill { label: "Показать (" + slidePop.picked.length + ")"; active: true; enabled: slidePop.picked.length > 0
+                       onClicked: { control.showSlider(slidePop.target, JSON.stringify(slidePop.picked), Number(slideSec.text) || 6)
+                                    slidePop.close() } }
+            }
+        }
+    }
+
+    // ---------- обратный отсчёт до начала вида ----------
+    Popup {
+        id: cdPop
+        objectName: "cdPop"
+        property string target: ""
+        property string title: ""
+        function openFor(t, ttl) { target = t; title = ttl; cdErr.text = ""; open() }
+        anchors.centerIn: Overlay.overlay
+        width: 480; modal: true; padding: 18
+        background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
+        ColumnLayout {
+            anchors.fill: parent; spacing: 10
+            Text { text: "ОТСЧЁТ ДО НАЧАЛА · " + (cdPop.title || "").toUpperCase(); color: root.ecru; font.family: root.head; font.pixelSize: 18 }
+            Field { id: cdTitle; Layout.fillWidth: true; placeholderText: "Вид, например «Бег 100 м · Женщины»" }
+            RowLayout {
+                Text { text: "Через, мин:"; color: root.muted; font.pixelSize: 13 }
+                Repeater { model: ["1", "2", "3", "5", "10", "15"]
+                           Pill { height: 30; label: modelData; active: cdWhen.text === modelData; onClicked: cdWhen.text = modelData } }
+            }
+            RowLayout {
+                Text { text: "или в:"; color: root.muted; font.pixelSize: 13 }
+                Field { id: cdWhen; Layout.preferredWidth: 110; placeholderText: "14:30" }
+                Text { text: "минуты или время старта"; color: root.muted; font.pixelSize: 12 }
+            }
+            Text { id: cdErr; color: root.red; font.pixelSize: 13; visible: text !== "" }
+            RowLayout {
+                Item { Layout.fillWidth: true }
+                Pill { label: "Отмена"; onClicked: cdPop.close() }
+                Pill { label: "Запустить"; active: true
+                       onClicked: { cdErr.text = control.countdown(cdPop.target, cdTitle.text, cdWhen.text || "5")
+                                    if (!cdErr.text) cdPop.close() } }
+            }
+        }
+    }
+
     // ---------- рекомендации: всплывают сверху и висят, пока не нажмут ----------
     Column {
         id: recPop
@@ -1125,13 +1217,7 @@ Rectangle {
                 anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 8; spacing: 10
                 Text { text: "РЕКОМЕНДАЦИИ · " + root.recs.length; color: root.lime; font.family: root.head; font.pixelSize: 15 }
                 Item { Layout.fillWidth: true }
-                Text { text: "Куда:"; color: root.muted; font.pixelSize: 13 }
-                DarkCombo {
-                    Layout.preferredWidth: 220
-                    model: root.recTargets.map(function(t) { return t[0] })
-                    displayText: (root.recTargets.find(function(t) { return t[1] === root.recTargetEff }) || ["—"])[0]
-                    onActivated: function(i) { root.recTarget = root.recTargets[i][1] }
-                }
+                Text { text: "на «Большой экран»"; color: root.muted; font.pixelSize: 13 }
                 Pill { height: 28; label: recPop.folded ? "Развернуть ▾" : "Свернуть ▴"; onClicked: recPop.folded = !recPop.folded }
             }
         }

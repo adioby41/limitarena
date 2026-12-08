@@ -38,7 +38,8 @@ Item {
     // беговые дорожки — вираж стадиона на весь экран: дуги уходят за края и проходят под шапкой
     Canvas {
         id: lanes
-        visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider", "intro", "ruler"].indexOf(root.view.mode) < 0
+        // подложка дорожек — и под Победителем / Топ-3
+        visible: root.view && ["idle", "blank", "text", "media", "table", "slider", "intro", "ruler", "countdown"].indexOf(root.view.mode) < 0
         anchors.fill: parent
         renderStrategy: Canvas.Cooperative
         onWidthChanged: requestPaint()
@@ -67,14 +68,14 @@ Item {
         // ---- штрихи фона (чтобы чёрное поле не было пустым) ----
         // полоса шапки и лаймовая метка слева
         Rectangle {
-            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider", "intro", "ruler"].indexOf(root.view.mode) < 0
+            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider", "intro", "ruler", "countdown"].indexOf(root.view.mode) < 0
             x: 0; y: 0; width: 336 * th.u; height: 32 * th.u
             gradient: Gradient { orientation: Gradient.Horizontal
                 GradientStop { position: 0; color: "#E61A1A1A" }
                 GradientStop { position: 1; color: "#B30A0A0A" } }
         }
         Rectangle {
-            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider", "intro", "ruler"].indexOf(root.view.mode) < 0
+            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider", "intro", "ruler", "countdown"].indexOf(root.view.mode) < 0
             x: 0; y: 6 * th.u; width: 4 * th.u; height: 20 * th.u
             color: th.accent
         }
@@ -88,6 +89,7 @@ Item {
                 if (m === "winner") return winner;
                 if (m === "top3") return top3;
                 if (m === "text") return textCard;
+                if (m === "countdown") return countdown;
                 if (m === "blank") return blank;
                 if (m === "table" || m === "slider" || m === "media" || m === "intro" || m === "ruler") return blank;   // эти — на весь экран, ниже
                 return idle;
@@ -140,6 +142,7 @@ Item {
     Component { id: winner; Winner { view: root.view; theme: th } }
     Component { id: top3; Top3 { view: root.view; theme: th } }
     Component { id: textCard; TextCard { view: root.view; theme: th } }
+    Component { id: countdown; Countdown { view: root.view; theme: th } }
     Component { id: blank; Item {} }
     Component { id: media; Media { view: root.view; theme: th; muted: !root.interactive } }
     Component { id: table; Table { view: root.view; theme: th } }
