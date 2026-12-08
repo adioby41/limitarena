@@ -33,6 +33,8 @@ def main(argv: list[str] | None = None) -> None:
     from .app import ControlBridge, make_window
     from .core import ControlCore
 
+    from ..winapp import set_app_id
+    set_app_id("Control")
     app = QGuiApplication(sys.argv[:1])
     from PySide6.QtGui import QIcon
     _ico = Path(__file__).resolve().parent.parent / "screen" / "assets" / "icons" / "control.png"

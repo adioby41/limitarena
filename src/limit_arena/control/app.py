@@ -29,6 +29,10 @@ class ControlBridge(QObject):
         super().__init__()
         self.core = core
         self.core.show_flags = self.get_flags()
+        try:
+            self.core.sizes = dict(json.loads(QSettings("LIMIT", "Controller").value("screen_sizes", "{}") or "{}"))
+        except (ValueError, TypeError):
+            self.core.sizes = {}
         self._screens: list = []
         self._collectors: list = []
         self._media: list = []
@@ -95,8 +99,7 @@ class ControlBridge(QObject):
         self._screens = self._sorted(self._screens)
         self.changed.emit()
 
-    @staticmethod
-    def _export(s: dict) -> dict:
+    def _export(self, s: dict) -> dict:
         return {"addr": s.get("addr", ""), "okey": str(s.get("id") or s.get("addr") or ""),
                 "name": s.get("name") or s.get("addr", ""),
                 "online": bool(s.get("online")), "collector": s.get("collector", ""),
@@ -106,7 +109,7 @@ class ControlBridge(QObject):
                 "group": s.get("group", ""), "schedule": s.get("schedule") or [],
                 "program": s.get("program") or {"main": {"what": "live"}, "queue": [], "loop": False, "pos": -1},
                 "origin": s.get("origin", ""), "layout": s.get("layout", ""), "busy": bool(s.get("busy")), "qinfo": s.get("queue_info") or {"state": "none", "text": ""},
-                "ruler": s.get("ruler") or {}, "flags": s.get("flags", True),
+                "ruler": s.get("ruler") or {}, "flags": s.get("flags", True), "size": self.core.size_of(s),
                 "version": s.get("version", "")}
 
     def get_screens(self):
@@ -118,7 +121,7 @@ class ControlBridge(QObject):
     def get_groups(self):
         """Группы: созданные кнопкой «+ Группа» и те, что уже стоят у экранов (без повторов по регистру)."""
         out, low = [], set()
-        for g in [BIG_GROUP, SMALL_GROUP] + self._saved_groups() + self.core.groups():
+        for g in self._saved_groups() + self.core.groups():
             if g and g.lower() not in low:
                 low.add(g.lower())
                 out.append(g)
@@ -136,7 +139,7 @@ class ControlBridge(QObject):
         name = " ".join(name.split())
         if not name:
             return "Введите название"
-        if name.lower() in {g.lower() for g in self.get_groups()}:
+        if name.lower() in {g.lower() for g in self.get_groups()} | {"большой экран", "маленький экран"}:
             return "Такая группа уже есть"
         QSettings("LIMIT", "Controller").setValue("groups", self._saved_groups() + [name])
         self.changed.emit()
@@ -421,6 +424,18 @@ class ControlBridge(QObject):
         self.changed.emit()
 
     flagsAll = Property(bool, get_flags, notify=changed)
+
+    @Slot(str, str)
+    def setSize(self, addr: str, size: str) -> None:
+        """Тип экрана в Контроллере: big — «Большой экран», small — «Маленький экран»."""
+        st = self.core.screens.get(addr)
+        if not st or size not in ("big", "small"):
+            return
+        self.core.sizes[self._okey(st)] = size
+        QSettings("LIMIT", "Controller").setValue("screen_sizes", json.dumps(self.core.sizes))
+        self._seen = None
+        self._poll()
+        self.changed.emit()
 
     @Slot(str, str)
     def queueOp(self, target: str, op: str) -> None:

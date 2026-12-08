@@ -20,9 +20,9 @@ Item {
     // ---------- шапка ----------
     FitText {
         id: head
-        x: 4 * u; y: 2 * u
+        x: 7 * u; y: 2 * u
         text: (view.eventName || "").toUpperCase()
-        family: theme.font; size: 24 * u; maxWidth: 328 * u
+        family: theme.font; size: 24 * u; maxWidth: 325 * u
     }
 
     // ---------- спортсмен ----------

@@ -36,7 +36,7 @@ Rectangle {
     }
     property string recTarget: ""
     // рекомендации — на группу «Большой экран» (большие экраны попадают в неё сами)
-    readonly property string recTargetEff: recTarget !== "" ? recTarget : "group:Большой экран"
+    readonly property string recTargetEff: recTarget !== "" ? recTarget : "group:@big"
     readonly property var images: mediaFiles.filter(function(n) { return !/\.(mp4|mov|m4v|webm|avi|mkv|wmv)$/i.test(n) })
     readonly property var widgets: [["live", "Live"], ["winner", "Победитель"], ["top3", "Топ-3"],
                                     ["logo", "Логотип"], ["blank", "Пусто"]]
@@ -53,15 +53,18 @@ Rectangle {
     }
     // одинаково на всех экранах группы (на связи) — эта кнопка горит, пока кто-то не переключится
     // вид группы: all — все экраны; big — «Большой экран»; small — «Маленький экран» и свои группы
-    readonly property string gkind: group === "" ? "all" : (group === "Большой экран" ? "big" : "small")
+    readonly property string gkind: group === "" ? "all" : (group === "@big" ? "big" : "small")
+    // "@big" / "@small" — тип экрана (⚙ на карточке), остальное — созданные группы
+    function gname(g) { return g === "" ? "все экраны" : (g === "@big" ? "Большой экран" : (g === "@small" ? "Маленький экран" : g)) }
+    function inG(s, g) { return g === "" || (g === "@big" || g === "@small" ? "@" + s.size === g : s.group === g) }
     readonly property string groupShown: {
-        var keys = screens.filter(function(s) { return s.online && (group === "" || s.group === group) })
+        var keys = screens.filter(function(s) { return s.online && root.inG(s, group) })
                           .map(shownKey);
         if (!keys.length) return "";
         for (var i = 1; i < keys.length; i++) if (keys[i] !== keys[0]) return "";
         return keys[0];
     }
-    readonly property int shown: screens.filter(function(s) { return root.group === "" || s.group === root.group }).length
+    readonly property int shown: screens.filter(function(s) { return root.inG(s, root.group) }).length
 
     FontLoader { id: osw; source: assetsUrl + "/fonts/Oswald-Bold.ttf" }
     readonly property string head: osw.status === FontLoader.Ready ? osw.font.family : "sans-serif"
@@ -686,12 +689,14 @@ Rectangle {
             Text { text: "ГРУППА"; color: root.muted; font.family: root.head; font.pixelSize: 16; height: 34
                    verticalAlignment: Text.AlignVCenter; rightPadding: 6 }
             Pill { label: "Все экраны"; active: root.group === ""; onClicked: root.group = "" }
+            Pill { label: "Большой экран"; active: root.group === "@big"; onClicked: root.group = "@big" }
+            Pill { label: "Маленький экран"; active: root.group === "@small"; onClicked: root.group = "@small" }
             Repeater {
                 model: root.groups
                 Pill { label: modelData; active: root.group === modelData; onClicked: root.group = modelData }
             }
             Pill { label: "+ Группа"; onClicked: { newGrp.text = ""; grpErr.text = ""; grpPop.open() } }
-            Pill { visible: root.group !== "" && root.group !== "Большой экран"; label: "✕ убрать «" + root.group + "»"; danger: true
+            Pill { visible: root.group !== "" && root.group[0] !== "@"; label: "✕ убрать «" + root.group + "»"; danger: true
                    onClicked: { control.removeGroup(root.group); root.group = "" } }
         }
         Popup {
@@ -725,15 +730,15 @@ Rectangle {
                 id: barFlow
                 x: 18; y: 12; width: parent.width - 36
                 spacing: 10
-                Text { text: (root.group === "" ? "ВСЕ ЭКРАНЫ" : root.group.toUpperCase()) + " · " + root.shown
+                Text { text: root.gname(root.group).toUpperCase() + " · " + root.shown
                        color: root.muted; font.family: root.head; font.pixelSize: 16; height: 34
                        verticalAlignment: Text.AlignVCenter; width: Math.min(implicitWidth, 220); elide: Text.ElideRight }
                 // набор кнопок по виду группы: все экраны / большой / маленькие (и свои группы)
                 Pill { label: "Live"; active: root.groupShown === "live"; onClicked: root.guard(root.group, "live", "") }
                 Pill { visible: root.gkind === "small"; label: "Слайдер…"; active: root.groupShown === "logos"
-                       onClicked: slidePop.openFor("group:" + root.group, root.group) }
+                       onClicked: slidePop.openFor("group:" + root.group, root.gname(root.group)) }
                 Pill { visible: root.gkind !== "all"; label: "Медиа…"; active: root.groupShown === "media"
-                       onClicked: mediaPop.openFor("group:" + root.group, root.group || "все экраны") }
+                       onClicked: mediaPop.openFor("group:" + root.group, root.gname(root.group)) }
                 Pill { id: planBtn; visible: root.gkind === "big"; label: "План ▾"; onClicked: planPop.open() }
                 Popup {
                     id: planPop
@@ -741,9 +746,9 @@ Rectangle {
                     background: Rectangle { radius: 12; color: "#24282C"; border.color: root.line }
                     Column {
                         spacing: 6
-                        Pill { width: 200; label: "Таблицы…"; onClicked: { planPop.close(); progPop.openTables("group:" + root.group, root.group) } }
-                        Pill { width: 200; label: "Программа…"; onClicked: { planPop.close(); progPop.openFor("group:" + root.group, root.group, null) } }
-                        Pill { width: 200; label: "Расписание…"; onClicked: { planPop.close(); schedPop.openFor("group:" + root.group, root.group, []) } }
+                        Pill { width: 200; label: "Таблицы…"; onClicked: { planPop.close(); progPop.openTables("group:" + root.group, root.gname(root.group)) } }
+                        Pill { width: 200; label: "Программа…"; onClicked: { planPop.close(); progPop.openFor("group:" + root.group, root.gname(root.group), null) } }
+                        Pill { width: 200; label: "Расписание…"; onClicked: { planPop.close(); schedPop.openFor("group:" + root.group, root.gname(root.group), []) } }
                         Pill { width: 200; label: "Текст…"; onClicked: { planPop.close(); allText.forceActiveFocus() } }
                     }
                 }
@@ -752,11 +757,11 @@ Rectangle {
                 Pill { visible: root.gkind !== "big"; label: "Пусто"; active: root.groupShown === "blank"
                        onClicked: root.guard(root.group, "blank", "") }
                 Pill { label: "▶ Продолжить программу"
-                       visible: root.screens.some(function(x) { return (root.group === "" || x.group === root.group)
+                       visible: root.screens.some(function(x) { return root.inG(x, root.group)
                                                                 && x.program && x.program.paused })
                        onClicked: control.resume("group:" + root.group) }
                 Pill { label: "■ Стоп очереди"; danger: true
-                       visible: root.screens.some(function(x) { return (root.group === "" || x.group === root.group)
+                       visible: root.screens.some(function(x) { return root.inG(x, root.group)
                                                                 && x.program && x.program.queue && x.program.queue.length })
                        onClicked: control.stopQueue("group:" + root.group) }
                 Row {
@@ -852,7 +857,7 @@ Rectangle {
                             property bool showText: false
                             // ширина по окну: столько карточек в ряд, сколько влезает (не уже 360)
                             readonly property int cols: Math.max(1, Math.floor((screensFlow.width + 18) / (root.cardMin + 18)))
-                            visible: root.group === "" || s.group === root.group
+                            visible: root.inG(s, root.group)
                             width: Math.floor((screensFlow.width - 18 * (cols - 1)) / cols)
                             height: col.implicitHeight + 28
                             radius: 16; color: root.panel
@@ -888,7 +893,7 @@ Rectangle {
                                         id: nameLbl
                                         visible: !nameEdit.visible
                                         text: card.s.name + "  ✎"; color: root.ecru; font.family: root.head; font.pixelSize: 20
-                                        Layout.fillWidth: true; elide: Text.ElideRight
+                                        Layout.fillWidth: true; Layout.minimumWidth: 20; elide: Text.ElideRight
                                         MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor
                                                     onClicked: { nameEdit.text = card.s.name; nameEdit.visible = true; nameEdit.forceActiveFocus(); nameEdit.selectAll() } }
                                     }
@@ -904,7 +909,8 @@ Rectangle {
                                     Text { visible: card.s.online
                                            text: card.s.connected ? (card.s.node || "") : "нет связи со Сборщиком"
                                            color: card.s.connected ? root.muted : "#FFB21A"; font.pixelSize: 12
-                                           Layout.maximumWidth: 140; elide: Text.ElideRight }
+                                           Layout.fillWidth: true; Layout.minimumWidth: 0
+                                           Layout.maximumWidth: Math.min(140, implicitWidth); elide: Text.ElideRight }
                                     // порядок карточек: влево / вправо (запоминается)
                                     Pill { label: "◀"; height: 30; width: 34; visible: index > 0
                                            onClicked: control.moveScreen(card.s.addr, -1) }
@@ -920,10 +926,25 @@ Rectangle {
                                     Layout.fillWidth: true; spacing: 8
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Text { text: "Группа:"; color: root.muted; font.pixelSize: 13 }
+                                        Text { text: "Тип:"; color: root.muted; font.pixelSize: 13; Layout.preferredWidth: 64 }
+                                        ComboBox {
+                                            id: sizeBox
+                                            Layout.fillWidth: true; Layout.minimumWidth: 60; implicitWidth: 120
+                                            model: ["Большой экран", "Маленький экран"]
+                                            currentIndex: card.s.size === "big" ? 0 : 1
+                                            onActivated: function(i) { control.setSize(card.s.addr, i === 0 ? "big" : "small") }
+                                            background: Rectangle { radius: 10; color: "#16181A"; border.color: root.line }
+                                            contentItem: Text { leftPadding: 12; text: sizeBox.displayText; color: root.ecru
+                                                                font.pixelSize: 13; verticalAlignment: Text.AlignVCenter
+                                                                elide: Text.ElideRight }
+                                        }
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Text { text: "Группа:"; color: root.muted; font.pixelSize: 13; Layout.preferredWidth: 64 }
                                         ComboBox {
                                             id: grp
-                                            Layout.preferredWidth: 140
+                                            Layout.fillWidth: true; Layout.minimumWidth: 60; implicitWidth: 120
                                             readonly property var opts: [""].concat(root.groups)
                                             model: opts.map(function(g) { return g || "без группы" })
                                             currentIndex: Math.max(0, opts.indexOf(card.s.group || ""))
@@ -933,10 +954,13 @@ Rectangle {
                                                                 font.pixelSize: 13; verticalAlignment: Text.AlignVCenter
                                                                 elide: Text.ElideRight }
                                         }
-                                        Text { text: "Сборщик:"; color: root.muted; font.pixelSize: 13 }
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Text { text: "Сборщик:"; color: root.muted; font.pixelSize: 13; Layout.preferredWidth: 64 }
                                         ComboBox {
                                             id: colBox
-                                            Layout.fillWidth: true
+                                            Layout.fillWidth: true; Layout.minimumWidth: 60; implicitWidth: 120
                                             model: root.collectors.map(function(c) { return c.name + "  (" + c.url.replace("ws://", "") + ")" })
                                             displayText: card.s.connected ? (card.s.node || "?")
                                                                           : ("нет связи: " + (card.s.collector || "").replace("ws://", ""))

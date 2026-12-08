@@ -109,6 +109,7 @@ class ScreenApp:
         if mode == "overlay":
             flags |= Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus
         self.out.setFlags(flags)
+        self.out.visibilityChanged.connect(self._vis_changed)
 
         target = self._target_screen()
         self.screen_id = self._screen_key(target)
@@ -156,6 +157,22 @@ class ScreenApp:
             self.pv.show()
         self.on_settings(preview_on_top=self.pv_on_top)
         log.info("предпросмотр: %s", "поверх окон" if self.pv_on_top else "обычное окно")
+
+    # ---------- полный экран <-> окно ----------
+    def _vis_changed(self, v) -> None:
+        """Полноэкранный Экран вышел в окно (Esc / F11 / двойной щелчок): обычная рамка с заголовком,
+        чтобы окно можно было двигать, и по центру монитора, а не крошечное внизу."""
+        if self.mode == "full" and v == QWindow.Windowed and (self.out.flags() & Qt.FramelessWindowHint):
+            QTimer.singleShot(0, self._to_window)
+
+    def _to_window(self) -> None:
+        s = self.out.screen() or QGuiApplication.primaryScreen()
+        g = s.availableGeometry()
+        base = {"compact": (672, 336), "ruler": (1344, 134)}.get(self.layout, (960, 540))
+        w, h = min(base[0], g.width() - 40), min(base[1], g.height() - 80)
+        self.out.setFlags(Qt.Window)
+        self.out.setGeometry(QRect(g.x() + (g.width() - w) // 2, g.y() + (g.height() - h) // 2, w, h))
+        self.out.showNormal()
 
     # ---------- мониторы ----------
     @staticmethod

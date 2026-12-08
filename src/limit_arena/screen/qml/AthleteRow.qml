@@ -24,6 +24,7 @@ Item {
         spacing: 5 * r.u
         Rectangle {
             visible: r.place !== ""
+            anchors.verticalCenter: parent.verticalCenter
             width: r.box * r.u; height: width
             // 1–3 — круги цветов пьедестала (как на Топ-3), дальше лаймовые квадраты
             readonly property bool podium: !r.lane && ["1", "2", "3"].indexOf(r.place) >= 0

@@ -11,6 +11,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from .app import Collector, Config
+from .window import set_key_sink, set_status
 
 
 def home_dir() -> Path:
@@ -120,8 +121,12 @@ def _setup_logging(home: Path) -> None:
                                     encoding="utf-8")]
     if sys.stderr is not None:                       # без консоли (окно не открывается) — только файл
         handlers.append(logging.StreamHandler())
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-                        handlers=handlers)
+    root = logging.getLogger()                       # не basicConfig: окно Сборщика уже повесило свой обработчик
+    root.setLevel(logging.INFO)
+    fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    for h in handlers:
+        h.setFormatter(fmt)
+        root.addHandler(h)
 
 
 def lynx_ports() -> dict[int, tuple[str, int, str]]:
@@ -173,6 +178,7 @@ def auto_main(home: Path) -> None:
         sys.exit(3)
 
     async def cycle():
+        set_status("Ждёт подключения FinishLynx или FieldLynx…\nВ Lynx: табло limit (network, connect, 127.0.0.1) — см. НАСТРОЙКА.txt.")
         kind, n, channel, reader, writer = await detect()
         args = ["--type", "finish", "--node", "Фотофиниш"] if kind == "finish" else sector_args(n)
         a = _parser().parse_args(args)
@@ -186,6 +192,7 @@ def auto_main(home: Path) -> None:
             await loop.run_in_executor(None, ask_quit, cfg.ws_port)   # старый Сборщик этого порта — закрыть
             await asyncio.sleep(2.5)
         col = Collector(cfg)
+        set_status(f"{node}: подключён {'FinishLynx' if kind == 'finish' else 'FieldLynx'}. Работает.")
         run = asyncio.ensure_future(col.run())
         await asyncio.sleep(0.3)
         asyncio.ensure_future(col.adopt(channel, reader, writer))
@@ -196,6 +203,7 @@ def auto_main(home: Path) -> None:
                 last = time.time()
             elif time.time() - last > IDLE_SEC:
                 lg.info("автопоиск: Lynx нет %d с — ищу снова", IDLE_SEC)
+                set_status("Lynx пропал — ищу снова…")
                 run.cancel()
         try:
             await run
@@ -235,6 +243,15 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     argv = sys.argv[1:] if argv is None else argv
+    if sys.stdout is None or "--window" in argv:     # exe без консоли — своё окно, иначе процесс невидим
+        from .window import run_in_window
+        from .. import __version__
+        argv = [x for x in argv if x != "--window"]
+        return run_in_window(lambda: _main(argv), __version__)
+    return _main(argv)
+
+
+def _main(argv: list[str]) -> None:
     if not argv or argv in (["--auto"],):            # двойной щелчок по LimitCollector.exe — автопоиск
         home = home_dir()
         _setup_logging(home)
@@ -257,6 +274,7 @@ def main(argv: list[str] | None = None) -> None:
     if not guard.check() and not wait_licence(guard, cfg):
         sys.exit(3)
     logging.getLogger("collector").info("%s", guard.status())
+    set_status(f"{a.node}{' (демо)' if a.demo else ''}: работает. Экраны подключаются к порту {a.ws_port}.")
     replay, speed = None, 1.0
     if a.replay:
         replay, speed = parse_replay(a.replay)
@@ -281,9 +299,9 @@ def main(argv: list[str] | None = None) -> None:
             print(f"На этом компьютере уже работает Сборщик «{other}»")
             print("(его окно может быть свёрнуто или за другими окнами).")
             try:
-                ans = input("Закрыть его и запустить этот? [Д/н]: ").strip().lower()
-            except EOFError:
-                ans = "н"
+                ans = input("Закрыть его и запустить этот? [Д/н]: ").strip().lower() if sys.stdin else "д"
+            except (EOFError, RuntimeError):
+                ans = "д"
             if ans not in ("", "д", "да", "y", "yes", "l"):
                 sys.exit(2)
             ask_quit(cfg.ws_port)
@@ -319,7 +337,16 @@ def wait_licence(guard, cfg) -> bool:
             else:
                 print(f"Не подошёл: {guard.error}")
 
-    threading.Thread(target=console, daemon=True).start()
+    if sys.stdin is not None:
+        threading.Thread(target=console, daemon=True).start()
+    set_status(f"{guard.error}.\nВключите Контроллер с ключом — он передаст сам, или вставьте ключ ниже.", locked=True)
+
+    def from_window(line: str) -> str:
+        if guard.apply(line):
+            done.set()
+            return ""
+        return guard.error or "не подошёл"
+    set_key_sink(from_window)
 
     async def handler(ws):
         async def remind():                     # раз в 3 с: экран мог получить ключ уже после подключения
@@ -365,6 +392,9 @@ def wait_licence(guard, cfg) -> bool:
             sys.exit(2)
         print(str(e))
         return False
+    finally:
+        set_key_sink(None)
+        set_status("Ключ есть. Запускаю…", locked=False)
     return guard.check()
 
 

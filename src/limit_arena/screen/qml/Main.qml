@@ -76,7 +76,7 @@ Item {
         }
         Rectangle {
             visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider", "intro", "ruler", "countdown"].indexOf(root.view.mode) < 0
-            x: 0; y: 6 * th.u; width: 4 * th.u; height: 20 * th.u
+            x: 0; y: 7.5 * th.u; width: 3 * th.u; height: 20.5 * th.u   // по высоте заглавных букв шапки
             color: th.accent
         }
 

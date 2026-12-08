@@ -26,6 +26,8 @@ RECONNECT_SEC = 2.0
 MEDIA_PORT = 8096          # отсюда экраны скачивают картинки и видео
 
 
+LEGACY_GROUPS = ("Большой экран", "Маленький экран")   # были группами до v0.9.91, теперь — тип экрана
+
 class _QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         log.debug("media http: " + fmt, *args)
@@ -56,6 +58,7 @@ class ControlCore:
         self._rtt: dict[str, float] = {}
         self.scanned_screens: dict[str, dict] = {}     # найдены перебором подсети (broadcast не дошёл)
         self.scanned_collectors: dict[str, dict] = {}
+        self.sizes: dict[str, str] = {}          # тип экрана (big/small), заданный в Контроллере
         self.show_flags: bool | None = None      # флаги команд — настройка соревнования для всех экранов
         self.licence_code = ""                   # действующий ключ Контроллера — раздаётся экранам и Сборщикам
         self.locked = False                      # нет ключа: команды экранам не уходят (ставит окно Контроллера)
@@ -139,19 +142,33 @@ class ControlCore:
                 self.send_media(addr, it["name"], fetch_only=True)
         self.send(addr, {"cmd": "schedule", "items": items})
 
+    def size_of(self, s: dict) -> str:
+        """Тип экрана: big | small. Задаётся в Контроллере (⚙), по умолчанию — по макету экрана."""
+        k = str(s.get("id") or s.get("addr") or "")
+        return self.sizes.get(k) or ("big" if s.get("layout") == "big" else "small")
+
+    def in_group(self, s: dict, group: str) -> bool:
+        """group: "" — все; "@big" / "@small" — тип экрана; иначе — созданная группа."""
+        if not group:
+            return True
+        if group in ("@big", "@small"):
+            return self.size_of(s) == group[1:]
+        return (s.get("group") or "") == group
+
     def targets(self, group: str, skip_busy: bool = False) -> list[str]:
         """Адреса экранов группы ("" — все). skip_busy — без экранов, где сейчас идёт вид."""
-        return [a for a, s in self.screens.items() if (not group or (s.get("group") or "") == group)
+        return [a for a, s in self.screens.items() if self.in_group(s, group)
                 and not (skip_busy and s.get("busy"))]
 
     def busy(self, group: str) -> list[dict]:
         """Экраны группы, где сейчас идёт вид (забег, попытка) — перебивать их только с подтверждением."""
         return [{"addr": a, "name": s.get("name") or a, "now": (s.get("view") or {}).get("eventName", "")}
-                for a, s in self.screens.items() if (not group or (s.get("group") or "") == group)
+                for a, s in self.screens.items() if self.in_group(s, group)
                 and s.get("online") and s.get("busy")]
 
     def groups(self) -> list[str]:
-        return sorted({s.get("group") for s in self.screens.values() if s.get("group")})
+        return sorted({s.get("group") for s in self.screens.values()
+                       if s.get("group") and s.get("group") not in LEGACY_GROUPS})
 
     def start_thread(self) -> None:
         self._thread = threading.Thread(target=lambda: asyncio.run(self.run()), name="control-core", daemon=True)
@@ -591,10 +608,9 @@ class ControlCore:
                             st = self.screens.setdefault(addr, {"addr": addr})
                             if self.show_flags is not None and msg.get("flags", True) != self.show_flags:
                                 await ws.send(json.dumps({"cmd": "flags", "show": self.show_flags}))
-                            if msg.get("layout") and not msg.get("group") and not st.get("_big_grouped"):
-                                st["_big_grouped"] = True          # экран без группы — сразу в свою
-                                g = "Большой экран" if msg.get("layout") == "big" else "Маленький экран"
-                                await ws.send(json.dumps({"cmd": "group", "group": g}, ensure_ascii=False))
+                            if msg.get("group") in LEGACY_GROUPS:  # тип экрана теперь отдельно — старую группу снять
+                                msg["group"] = ""
+                                await ws.send(json.dumps({"cmd": "group", "group": ""}))
                             st.update(msg, online=True, seen=time.time())
                             self.version += 1
             except (OSError, asyncio.TimeoutError, websockets.exceptions.WebSocketException) as e:

@@ -114,6 +114,8 @@ def main(argv: list[str] | None = None) -> None:
         control_port = free_port(control_port)     # второй экран на этом же ПК — следующий свободный
 
     from ..licence import Guard
+    from ..winapp import set_app_id
+    set_app_id("Screen")
     app = QGuiApplication(sys.argv[:1])
     from PySide6.QtGui import QIcon
     _ico = Path(__file__).resolve().parent.parent / "screen" / "assets" / "icons" / "screen.png"
