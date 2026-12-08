@@ -332,6 +332,13 @@ class ControlCore:
             self.prefetch(addr)
         self.version += 1
 
+    def rename_collector(self, url: str, name: str) -> bool:
+        ws = self._col_ws.get(url)
+        if ws is None or not name.strip():
+            return False
+        self._send_ws(ws, {"type": "rename", "name": name.strip()})
+        return True
+
     def _send_ws(self, ws, msg: dict) -> None:
         if self.loop is None:
             return

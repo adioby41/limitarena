@@ -761,15 +761,31 @@ Rectangle {
             Repeater {
                 model: root.collectors
                 Rectangle {
-                    height: 30; radius: 15; color: root.panel; border.color: root.line
-                    width: cl.implicitWidth + 30
+                    // щелчок — переименовать Сборщик («Длина», «Ядро», «Высота»…): название видно везде
+                    height: 30; radius: 15; color: root.panel; border.color: colEdit.visible ? root.lime : root.line
+                    width: (colEdit.visible ? 200 + 60 : cl.implicitWidth) + 30
                     Row {
                         id: cl; anchors.centerIn: parent; spacing: 8
+                        visible: !colEdit.visible
                         Rectangle { width: 8; height: 8; radius: 4; color: root.lime; anchors.verticalCenter: parent.verticalCenter }
                         Text { color: root.ecru; font.pixelSize: 13
-                               text: modelData.name + (modelData.kind === "finish" ? " · фотофиниш" : " · сектор")
+                               text: modelData.name + "  ✎" + (modelData.kind === "finish" ? " · фотофиниш" : " · сектор")
                                      + " · " + modelData.url.replace("ws://", "") + " · экранов " + modelData.screens }
                     }
+                    MouseArea { anchors.fill: parent; visible: !colEdit.visible; cursorShape: Qt.PointingHandCursor
+                                onClicked: { colEdit.text = modelData.name; colEdit.visible = true; colEdit.forceActiveFocus(); colEdit.selectAll() } }
+                    Field {
+                        id: colEdit
+                        visible: false
+                        anchors.left: parent.left; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter
+                        width: 200; height: 26
+                        placeholderText: "Название, напр. «Длина»"
+                        onAccepted: { if (text.trim()) control.renameCollector(modelData.url, text.trim()); visible = false }
+                        Keys.onEscapePressed: visible = false
+                        onActiveFocusChanged: if (!activeFocus) visible = false
+                    }
+                    Text { visible: colEdit.visible; anchors.right: parent.right; anchors.rightMargin: 12
+                           anchors.verticalCenter: parent.verticalCenter; text: "Enter"; color: root.muted; font.pixelSize: 11 }
                 }
             }
         }

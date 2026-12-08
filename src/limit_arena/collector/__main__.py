@@ -146,6 +146,8 @@ def main(argv: list[str] | None = None) -> None:
     logging.getLogger("collector").info("LIMIT Арена v%s", __version__)
     _console_look(a, __version__)
     keep = None if a.keep_days == "never" else int(a.keep_days)
+    from .app import saved_name
+    a.node = saved_name(home, a.ws_port) or a.node       # переименован в Контроллере — его название
     cfg = Config(home=home, node=a.node, kind=a.kind, encoding=a.encoding,
                  results_port=a.results_port, timer_port=a.timer_port, finish_port=a.finish_port, finish_timer_port=a.finish_timer_port,
                  listen=a.listen,

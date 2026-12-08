@@ -188,6 +188,24 @@ class Collector:
         self.channels[channel].asm = self._new_asm(channel)
 
     # ---------- раздача ----------
+    def rename(self, name: str) -> bool:
+        """Название Сборщика: видно в Контроллере, на экранах и в отчёте; помнится для этого порта."""
+        name = " ".join(name.split())[:40]
+        if not name or name == self.cfg.node:
+            return False
+        log.info("переименован: %s -> %s", self.cfg.node, name)
+        self.cfg.node = name
+        save_name(self.cfg.home, self.cfg.ws_port, name)
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetConsoleTitleW(f"LIMIT Сборщик · {name}")
+        except Exception:
+            pass
+        msg = self.snapshot_msg()                     # экраны сразу видят новое имя
+        for ws in list(self.clients):
+            asyncio.ensure_future(self._send(ws, msg))
+        return True
+
     def snapshot_msg(self) -> str:
         return json.dumps({"type": "snapshot", "node": self.cfg.node, "kind": self.cfg.kind, "profile": self.profile,
                            "seq": self.seq, "data": self.state.snapshot()}, ensure_ascii=False)
@@ -225,6 +243,8 @@ class Collector:
                         self.store.close()
                         import os
                         asyncio.get_running_loop().call_later(0.2, os._exit, 0)
+                elif msg.get("type") == "rename":            # Контроллер: своё название («Длина», «Ядро»…)
+                    self.rename(str(msg.get("name") or ""))
                 elif msg.get("type") == "profile":           # команда Контроллера: другое мероприятие
                     if not self.set_profile(str(msg.get("name") or "")):
                         await ws.send(self.snapshot_msg())
@@ -392,3 +412,28 @@ class Collector:
             await asyncio.gather(*tasks)
         finally:
             server.close()
+
+
+NAMES_FILE = "collector_names.json"
+
+
+def saved_name(home, port: int) -> str:
+    """Название, которое дали в Контроллере Сборщику на этом порту ("" — не давали)."""
+    try:
+        return str(json.loads((Path(home) / NAMES_FILE).read_text(encoding="utf-8")).get(str(port), ""))
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def save_name(home, port: int, name: str) -> None:
+    f = Path(home) / NAMES_FILE
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        d = {}
+    d[str(port)] = name
+    try:
+        f.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+

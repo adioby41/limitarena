@@ -436,6 +436,10 @@ class ControlBridge(QObject):
         self.core.set_collector(addr, url)
 
     @Slot(str, str)
+    def renameCollector(self, url: str, name: str) -> None:
+        self.core.rename_collector(url, name)
+
+    @Slot(str, str)
     def rename(self, addr: str, name: str) -> None:
         self.core.rename(addr, name)
 

@@ -26,3 +26,11 @@ def test_collector_asks_finish_or_sector(tmp_path):
                     "--timer-port", "2051", "--ws-port", "8111"]
     assert choose(tmp_path, ask=lambda _: "")[3] == "Сектор 11"          # Enter — как в прошлый раз
     assert choose(tmp_path, ask=lambda _: "1") == ["--type", "finish", "--node", "Фотофиниш"]
+
+
+def test_collector_rename_is_remembered_for_its_port(tmp_path):
+    from limit_arena.collector.app import Collector, Config, saved_name
+    col = Collector(Config(home=tmp_path, kind="field", node="Сектор 1", raw=False, announce=False, ws_port=8101))
+    assert col.rename("  Длина  мужчины ")
+    assert col.cfg.node == "Длина мужчины" and '"node": "Длина мужчины"' in col.snapshot_msg()
+    assert saved_name(tmp_path, 8101) == "Длина мужчины" and saved_name(tmp_path, 8102) == ""
