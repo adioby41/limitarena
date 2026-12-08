@@ -300,10 +300,16 @@ class PortalLink:
             except Exception as e:
                 if self.state == "live" or not self.since:
                     self.since = time.time()
-                if self.state != "down" or self.message != e.__class__.__name__:
-                    log.info("портал: нет связи (%s)", e.__class__.__name__)
+                why = e.__class__.__name__
+                rc = getattr(e, "rcvd", None)              # код закрытия от портала: 1011 — сбой на портале
+                if rc is not None:
+                    why += f" {rc.code}" + (f" {rc.reason}" if rc.reason else "")
+                elif hasattr(e, "rcvd"):
+                    why += " (портал оборвал соединение без кода)"
+                if self.state != "down" or self.message != why:
+                    log.info("портал: нет связи (%s)", why)
                 self.state = "down"
-                self.message = e.__class__.__name__
+                self.message = why
             finally:
                 self._ws = None
             if self.state == "live":
