@@ -18,7 +18,7 @@ Item {
     readonly property var podium: ({ "1": "#F2C230", "2": "#D3D8DF", "3": "#D98A45" })
     readonly property real cx: (1920 - 1800) / 2 * v + (width - 1920 * v) / 2       // левый край таблицы
     readonly property real cw: 1800 * v
-    readonly property real rowH: 78 * v
+    readonly property real rowH: 70 * v               // 10 строк + место под логотип внизу справа
     readonly property real top0: (height - 1080 * v) / 2 + 266 * v
 
     property var shown: all.slice(page * per, page * per + per)
@@ -194,4 +194,15 @@ Item {
         NumberAnimation { target: rowsCol; property: "x"; from: t.cx + 60 * t.v; to: t.cx; duration: 500; easing.type: Easing.OutCubic }
     }
     Component.onCompleted: enter.restart()
+
+    // логотип LIMIT — внизу справа
+    Image {
+        visible: typeof logoUrl !== "undefined" && logoUrl !== ""
+        source: visible ? logoUrl : ""
+        anchors.right: parent.right; anchors.rightMargin: t.cx
+        y: (t.height - 1080 * t.v) / 2 + (1080 - 24 - 64) * t.v
+        height: 64 * t.v; width: 200 * t.v
+        fillMode: Image.PreserveAspectFit; horizontalAlignment: Image.AlignRight
+        smooth: true; mipmap: true; sourceSize.height: 128 * t.v
+    }
 }

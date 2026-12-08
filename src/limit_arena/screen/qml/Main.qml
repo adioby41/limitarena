@@ -39,7 +39,7 @@ Item {
     Canvas {
         id: lanes
         // подложка дорожек — и под Победителем / Топ-3
-        visible: root.view && ["idle", "blank", "text", "media", "table", "slider", "intro", "ruler"].indexOf(root.view.mode) < 0
+        visible: root.view && ["idle", "blank", "text", "media", "slider", "intro", "ruler"].indexOf(root.view.mode) < 0
         anchors.fill: parent
         renderStrategy: Canvas.Cooperative
         onWidthChanged: requestPaint()
