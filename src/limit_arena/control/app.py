@@ -7,7 +7,7 @@ import time
 import os
 from pathlib import Path
 
-from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, QSettings, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QColor
 from PySide6.QtQuick import QQuickView
 
@@ -28,6 +28,7 @@ class ControlBridge(QObject):
     def __init__(self, core: ControlCore) -> None:
         super().__init__()
         self.core = core
+        self.core.show_flags = self.get_flags()
         self._screens: list = []
         self._collectors: list = []
         self._media: list = []
@@ -406,6 +407,20 @@ class ControlBridge(QObject):
         """Флаги команд рядом с фамилией: экран, группа или все."""
         for a in self._targets(target):
             self.core.send(a, {"cmd": "flags", "show": bool(show)})
+
+    def get_flags(self) -> bool:
+        v = QSettings("LIMIT", "Controller").value("flags", True)
+        return v not in (False, "false", "0", 0)
+
+    @Slot(bool)
+    def setFlagsAll(self, show: bool) -> None:
+        """Флаги команд — одна настройка на всё соревнование: все экраны, и новые тоже."""
+        QSettings("LIMIT", "Controller").setValue("flags", bool(show))
+        self.core.show_flags = bool(show)
+        self.setFlags("all", show)
+        self.changed.emit()
+
+    flagsAll = Property(bool, get_flags, notify=changed)
 
     @Slot(str, str)
     def queueOp(self, target: str, op: str) -> None:

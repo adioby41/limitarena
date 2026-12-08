@@ -642,8 +642,14 @@ Rectangle {
                 Pill { label: "Новое…"; anchors.verticalCenter: parent.verticalCenter; onClicked: { newProf.text = ""; profNew.open() } }
                 Pill { label: "Отчёт PDF"; anchors.verticalCenter: parent.verticalCenter
                        onClicked: { repPop.url = control.makeReport(); repPop.open() } }
-                Pill { label: "Спортсмены…"; anchors.verticalCenter: parent.verticalCenter
-                       onClicked: { athPop.text = control.athletesInfo(); athPop.open() } }
+                Row {                                         // настройка соревнования — для всех экранов
+                    anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                    CheckBox { objectName: "flagsAll"; anchors.verticalCenter: parent.verticalCenter
+                               checked: !!(control && control.flagsAll)
+                               onToggled: control.setFlagsAll(checked) }
+                    Text { text: "Флаги команд рядом с фамилией"; color: root.ecru; font.pixelSize: 14
+                           anchors.verticalCenter: parent.verticalCenter }
+                }
             }
             Row {
                 spacing: 10; height: 40
@@ -940,11 +946,6 @@ Rectangle {
                                                                 font.pixelSize: 13; verticalAlignment: Text.AlignVCenter
                                                                 elide: Text.ElideRight }
                                         }
-                                    }
-                                    RowLayout {
-                                        CheckBox { checked: card.s.flags !== false
-                                                   onToggled: control.setFlags(card.s.addr, checked) }
-                                        Text { text: "Флаги команд рядом с фамилией"; color: root.muted; font.pixelSize: 13 }
                                     }
                                     // линейка вдоль ямы: метры у краёв ряда табло, направление, фон с разметкой
                                     ColumnLayout {

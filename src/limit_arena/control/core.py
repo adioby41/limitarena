@@ -56,6 +56,7 @@ class ControlCore:
         self._rtt: dict[str, float] = {}
         self.scanned_screens: dict[str, dict] = {}     # найдены перебором подсети (broadcast не дошёл)
         self.scanned_collectors: dict[str, dict] = {}
+        self.show_flags: bool | None = None      # флаги команд — настройка соревнования для всех экранов
         self.licence_code = ""                   # действующий ключ Контроллера — раздаётся экранам и Сборщикам
         self.locked = False                      # нет ключа: команды экранам не уходят (ставит окно Контроллера)
         self._thread: threading.Thread | None = None
@@ -588,6 +589,8 @@ class ControlCore:
                                 await ws.send(json.dumps({"cmd": "licence", "code": self.licence_code}))
                                 log.info("licence -> screen %s", addr)
                             st = self.screens.setdefault(addr, {"addr": addr})
+                            if self.show_flags is not None and msg.get("flags", True) != self.show_flags:
+                                await ws.send(json.dumps({"cmd": "flags", "show": self.show_flags}))
                             if msg.get("layout") and not msg.get("group") and not st.get("_big_grouped"):
                                 st["_big_grouped"] = True          # экран без группы — сразу в свою
                                 g = "Большой экран" if msg.get("layout") == "big" else "Маленький экран"
