@@ -53,6 +53,8 @@ class Config:
     reconnect: float = 3.0
     raw: bool = True
     announce: bool = True              # объявлять себя в сети для Контроллера (UDP)
+    sector: int | None = None          # номер сектора (nb) для портала: 1–6 (FieldLynx)
+    reaction_port: int = 1957          # ReacTime (--type reaction): текст RIF на 127.0.0.1:1957
 
 
 @dataclass
@@ -83,7 +85,8 @@ class Collector:
         self.journal = Journal(self.store, self.cfg.kind)
         if self.profile:
             log.info("мероприятие: %s (%s)", self.profile, self.store.path.name)
-        names = ("results", "timer")
+        names = ("reaction",) if cfg.kind == "reaction" else ("results", "timer")
+        self.portal = None                       # PortalLink — отправка на портал БФЛА (ставит __main__)
         self.channels = {n: Channel(n, LynxStreamParser(cfg.encoding), self._new_asm(n)) for n in names}
         self._timer_hint = False
         self.clients: set = set()
@@ -152,13 +155,36 @@ class Collector:
         return True
 
     # ---------- приём ----------
+    def portal_channels(self) -> list[tuple[str, int | None]]:
+        """Каналы портала этого Сборщика: finish/finish_board, field/field_board (нужен сектор), reaction."""
+        if self.cfg.kind == "finish":
+            return [("finish", None), ("finish_board", None)]
+        if self.cfg.kind == "reaction":
+            return [("reaction", None)]
+        if self.cfg.sector:
+            return [("field", self.cfg.sector), ("field_board", self.cfg.sector)]
+        return []
+
+    def _portal_ch(self, channel: str) -> tuple[str, int | None]:
+        if self.cfg.kind == "reaction":
+            return "reaction", None
+        base = "finish" if self.cfg.kind == "finish" else "field"
+        name = base if channel == "results" else base + "_board"
+        return name, (None if base == "finish" else self.cfg.sector)
+
     def feed(self, channel: str, data: bytes, record: bool = True, now: float | None = None) -> list[dict]:
         ch = self.channels[channel]
         ch.bytes += len(data)
+        if self.portal is not None:                         # сначала — в очередь на портал (на диск)
+            c, nb = self._portal_ch(channel)
+            self.portal.enqueue(c, nb, data)
         if record and self.cfg.raw:
             w = self._raw.get(channel) or self._raw.setdefault(
                 channel, RawWriter(self.raw_dir, self.cfg.node, channel))
             w.write(data)
+        if self.cfg.kind == "reaction":                      # ReacTime: не разбираем — сырой лог и портал
+            ch.frames += 1
+            return []
         deltas: list[dict] = []
         try:
             for item in ch.asm.push(ch.parser.feed(data)):
@@ -179,6 +205,8 @@ class Collector:
         return deltas
 
     def _new_asm(self, channel: str = "results"):
+        if self.cfg.kind == "reaction":
+            return None
         if self.cfg.kind == "finish":
             return FinishLynxAssembler()
         return FieldLynxAssembler("frame" if channel == "timer" else "trailer")
@@ -396,6 +424,8 @@ class Collector:
         server = await websockets.serve(self._ws_handler, self.cfg.ws_host, self.cfg.ws_port)
         log.info("WebSocket on %s:%d", self.cfg.ws_host, self.cfg.ws_port)
         tasks = [self.watch(), self._journal_tick()]
+        if self.portal is not None:
+            tasks.append(self.portal.run())
         if self.cfg.announce:
             from ..net.discovery import announce_forever
             tasks.append(announce_forever(lambda: {
@@ -404,8 +434,11 @@ class Collector:
                 "profile": self.profile, "version": _ver()}))
         if replay:
             tasks.append(self.replay(replay, speed, loop))
-        elif demo:
+        elif demo and self.cfg.kind != "reaction":
             tasks.append(self.demo(loop=True))
+        elif self.cfg.kind == "reaction":
+            await self._listen("reaction", self.cfg.reaction_port)
+            log.info("ReacTime: жду на %s:%d", self.cfg.host, self.cfg.reaction_port)
         elif self.cfg.kind == "finish":
             await self._listen("results", self.cfg.finish_port)
             await self._listen("timer", self.cfg.finish_timer_port)

@@ -185,13 +185,14 @@ def auto_main(home: Path) -> None:
         node = saved_name(home, a.ws_port) or a.node
         lg.info("автопоиск: подключился %s", "FinishLynx" if kind == "finish" else f"FieldLynx, сектор {n}")
         cfg = Config(home=home, node=node, kind=a.kind, results_port=a.results_port, timer_port=a.timer_port,
-                     listen=a.listen, ws_port=a.ws_port)
+                     listen=a.listen, ws_port=a.ws_port, sector=(n or None) if kind == "field" else None)
         _console_look(a, __version__)
         loop = asyncio.get_running_loop()
         if await loop.run_in_executor(None, probe_collector, cfg.ws_port) is not None:
             await loop.run_in_executor(None, ask_quit, cfg.ws_port)   # старый Сборщик этого порта — закрыть
             await asyncio.sleep(2.5)
         col = Collector(cfg)
+        attach_portal(col, home)
         set_status(f"{node}: подключён {'FinishLynx' if kind == 'finish' else 'FieldLynx'}. Работает.")
         run = asyncio.ensure_future(col.run())
         await asyncio.sleep(0.3)
@@ -221,11 +222,48 @@ def auto_main(home: Path) -> None:
             time.sleep(5)
 
 
+def attach_portal(col, home: Path, key: str | None = None, url: str | None = None, off: bool = False) -> None:
+    """Отправка на портал БФЛА: ключ из --portal-key (запоминается) или portal.key рядом с программой."""
+    from . import portal as P
+    from .. import __version__
+    if off:
+        return
+    if key:
+        P.save_key(home, key)
+    key = key or P.load_key(home)
+    if url:
+        (home / "portal.url").write_text(url.strip() + "\n", encoding="utf-8")
+    else:
+        try:
+            url = (home / "portal.url").read_text(encoding="utf-8").strip()
+        except OSError:
+            url = ""
+    url = url or P.DEFAULT_URL
+    chans = col.portal_channels()
+    lg = logging.getLogger("collector")
+    if col.cfg.kind == "field" and not col.cfg.sector:
+        lg.warning("портал: не задан номер сектора (--sector 1..6) — каналы field не отправляются")
+    try:
+        col.portal = P.PortalLink(home, key, col.cfg.node, chans, url=url, app=f"LimitCollector {__version__}")
+    except ValueError as e:
+        lg.error("%s", e)
+        return
+    if key:
+        lg.info("портал: %s · ключ %s · каналы %s", url, P.mask(key), ", ".join(f"{c}{':' + str(n) if n else ''}" for c, n in chans) or "нет")
+    from .window import set_portal
+    set_portal(col.portal)
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="LimitCollector")
     p.add_argument("--node", default="Сектор 1", help="отображаемое имя узла")
-    p.add_argument("--type", dest="kind", choices=["field", "finish"], default="field",
-                   help="field — FieldLynx, finish — FinishLynx")
+    p.add_argument("--type", dest="kind", choices=["field", "finish", "reaction"], default="field",
+                   help="field — FieldLynx, finish — FinishLynx, reaction — ReacTime")
+    p.add_argument("--sector", type=int, default=None, help="номер сектора 1–6 (для портала)")
+    p.add_argument("--reaction-port", type=int, default=1957, help="ReacTime шлёт RIF сюда (127.0.0.1)")
+    p.add_argument("--portal-key", default=None, help="ключ портала BFLA-…; запоминается в portal.key")
+    p.add_argument("--portal-url", default=None, help="адрес приёмника портала (только wss://)")
+    p.add_argument("--no-portal", action="store_true", help="не отправлять на портал")
     p.add_argument("--encoding", default="auto", choices=["auto", "utf-16le", "cp1251", "utf-8"])
     p.add_argument("--results-port", type=int, default=1956)
     p.add_argument("--timer-port", type=int, default=1955)
@@ -267,7 +305,7 @@ def _main(argv: list[str]) -> None:
     a.node = saved_name(home, a.ws_port) or a.node       # переименован в Контроллере — его название
     cfg = Config(home=home, node=a.node, kind=a.kind, encoding=a.encoding,
                  results_port=a.results_port, timer_port=a.timer_port, finish_port=a.finish_port, finish_timer_port=a.finish_timer_port,
-                 listen=a.listen,
+                 listen=a.listen, sector=a.sector, reaction_port=a.reaction_port,
                  ws_port=a.ws_port, keep_days=keep)
     from ..licence import Guard
     guard = Guard(home)
@@ -280,6 +318,7 @@ def _main(argv: list[str]) -> None:
         replay, speed = parse_replay(a.replay)
     for attempt in (1, 2):
         col = Collector(cfg)
+        attach_portal(col, home, a.portal_key, a.portal_url, a.no_portal)
         try:
             asyncio.run(col.run(replay=replay, speed=speed, loop=a.loop, demo=a.demo))
             return

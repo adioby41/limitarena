@@ -10,6 +10,13 @@ from typing import Callable
 
 STATUS = {"text": "Запуск…", "locked": False}
 _key_sink: list[Callable[[str], str]] = []        # функция «применить ключ» -> "" или текст ошибки
+_portal: list = []                                 # PortalLink текущего Сборщика (отправка на портал БФЛА)
+
+
+def set_portal(link) -> None:
+    _portal.clear()
+    if link is not None:
+        _portal.append(link)
 
 
 def set_status(text: str, locked: bool | None = None) -> None:
@@ -76,6 +83,46 @@ def run_in_window(work: Callable[[], None], version: str) -> None:
     lay.addWidget(log, 1)
     pipe.line.connect(log.appendPlainText, Qt.QueuedConnection)
 
+    # ---- портал БФЛА ----
+    pbox = QWidget()
+    pl = QVBoxLayout(pbox)
+    pl.setContentsMargins(0, 4, 0, 4)
+    pstat = QLabel()
+    pstat.setWordWrap(True)
+    pl.addWidget(pstat)
+    pch = QLabel()
+    pch.setStyleSheet("color:#8C9196")
+    pch.setWordWrap(True)
+    pl.addWidget(pch)
+    prow = QHBoxLayout()
+    pkey = QLineEdit()
+    pkey.setPlaceholderText("Ключ портала BFLA-… (из настроек соревнования на портале)")
+    pkey.setEchoMode(QLineEdit.Password)
+    psave = QPushButton("Сохранить ключ")
+    pcheck = QPushButton("Проверить связь")
+    prow.addWidget(pkey, 1)
+    prow.addWidget(psave)
+    prow.addWidget(pcheck)
+    pl.addLayout(prow)
+    lay.addWidget(pbox)
+    answer = {"text": ""}
+
+    def save_portal_key():
+        if _portal and pkey.text().strip():
+            link = _portal[0]
+            k = pkey.text().strip()
+            link.loop.call_soon_threadsafe(link.set_key, k) if getattr(link, "loop", None) else link.set_key(k)
+            pkey.clear()
+    psave.clicked.connect(save_portal_key)
+    pkey.returnPressed.connect(save_portal_key)
+
+    def check_portal():
+        if not _portal:
+            return
+        answer["text"] = "проверяю…"
+        _portal[0].call(_portal[0].check, lambda r: answer.__setitem__("text", r))
+    pcheck.clicked.connect(check_portal)
+
     keyrow = QWidget()
     kl = QHBoxLayout(keyrow)
     kl.setContentsMargins(0, 0, 0, 0)
@@ -124,9 +171,56 @@ def run_in_window(work: Callable[[], None], version: str) -> None:
         ev.ignore()
     w.closeEvent = close_event
 
+    from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+    from PySide6.QtWidgets import QMenu, QSystemTrayIcon
+    tray = None
+    icons = {}
+
+    def dot(color: str) -> QIcon:
+        if color not in icons:
+            pm = QPixmap(64, 64)
+            pm.fill(Qt.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setBrush(QColor(color))
+            p.setPen(Qt.NoPen)
+            p.drawEllipse(6, 6, 52, 52)
+            p.end()
+            icons[color] = QIcon(pm)
+        return icons[color]
+    if QSystemTrayIcon.isSystemTrayAvailable():
+        tray = QSystemTrayIcon(w.windowIcon() if not w.windowIcon().isNull() else dot("#8C9196"), w)
+        tm = QMenu()
+        tm.addAction("Показать окно", lambda: (w.showNormal(), w.raise_(), w.activateWindow()))
+        tm.addAction("Закрыть Сборщик", lambda: ask_close() and really_quit())
+        tray.setContextMenu(tm)
+        tray.activated.connect(lambda r: (w.showNormal(), w.raise_(), w.activateWindow())
+                               if r in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
+        tray.show()
+        w._tray_menu = tm
+    COLORS = {"green": "#3CCB5A", "yellow": "#F2C230", "red": "#E5484D", "grey": "#8C9196"}
+
     def tick():
         status.setText(STATUS["text"])
         keyrow.setVisible(bool(STATUS["locked"]))
+        pbox.setVisible(bool(_portal))
+        if _portal:
+            st = _portal[0].status()
+            col = COLORS.get(st["level"], "#8C9196")
+            pstat.setText(f"<b>Портал:</b> <span style='color:{col}'>{st['text']}</span>"
+                          + (f" · {st['competition']}" if st["competition"] else "")
+                          + (f" · ключ {st['key']}" if st["key"] else "")
+                          + (" · <span style='color:#E5484D'>очередь больше 200 МБ, старое табло выброшено</span>" if st["overflow"] else "")
+                          + (f"<br>{answer['text']}" if answer["text"] else ""))
+            import datetime as _dt
+            parts = []
+            for k, v in st["channels"].items():
+                t = _dt.datetime.fromtimestamp(v["last_ack"]).strftime("%H:%M:%S") if v["last_ack"] else "—"
+                parts.append(f"{k}: отправлено {v['sent']}, принято {v['acked']} ({t})")
+            pch.setText("   ".join(parts) or "Каналов для портала нет (для FieldLynx нужен номер сектора)")
+            if tray is not None:
+                tray.setIcon(dot(col))
+                tray.setToolTip(f"LIMIT Сборщик · портал: {st['text']}")
     t = QTimer(w)
     t.timeout.connect(tick)
     t.start(500)

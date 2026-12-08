@@ -1,0 +1,387 @@
+"""Отправка сырого потока Lynx на портал БФЛА (ТЗ «Сборщик LIMIT → портал БФЛА», 08.12.2026).
+
+Сборщик сам открывает исходящее wss-соединение, портал проверяет ключ соревнования.
+Всё, что пришло от Lynx, сначала ложится в очередь на диске (outbox) и удаляется только после ack.
+Каналы: finish, finish_board, field (nb), field_board (nb), reaction. В каждом — строгий порядок seq.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import datetime as dt
+import json
+import logging
+import secrets
+import sqlite3
+import ssl
+import time
+from pathlib import Path
+
+log = logging.getLogger("portal")
+
+DEFAULT_URL = "wss://portal.bfla.eu/ws/lynx-ingest/"
+CHUNK = 64 * 1024                 # не больше 64 КБ байтов Lynx в одном сообщении
+BOARD = ("finish_board", "field_board")
+BOARD_STALE = 10.0                # табло: при восстановлении связи старше 10 с не нужно
+MAX_QUEUE = 200 * 1024 * 1024     # 200 МБ — дальше старое табло выбрасывается
+WINDOW = 256                      # сколько кусков канала в пути без подтверждения
+BACKOFF = (1, 2, 4, 8, 15)
+ERRORS = {
+    "bad_key": "Ключ портала не подходит",
+    "not_today": "Соревнование по ключу не сегодня",
+    "not_live": "Секретарь не включил приём Lynx",
+    "too_fast": "Портал просит помедленнее",
+}
+RETRY = {"not_today": 300.0, "not_live": 30.0, "too_fast": 10.0}
+
+
+def mask(key: str) -> str:
+    """Ключ в логах и окне — только первые 8 символов."""
+    key = (key or "").strip()
+    return (key[:8] + "…") if key else ""
+
+
+def load_key(home: Path) -> str:
+    try:
+        return (home / "portal.key").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def save_key(home: Path, key: str) -> None:
+    (home / "portal.key").write_text(key.strip() + "\n", encoding="utf-8")
+
+
+def session_id(home: Path) -> str:
+    f = home / "portal.session"
+    try:
+        s = f.read_text(encoding="utf-8").strip()
+        if s:
+            return s
+    except OSError:
+        pass
+    s = secrets.token_hex(16)
+    try:
+        f.write_text(s + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return s
+
+
+def _iso(ts: float) -> str:
+    return dt.datetime.fromtimestamp(ts).astimezone().isoformat(timespec="milliseconds")
+
+
+def _key(ch: str, nb: int | None) -> str:
+    return f"{ch}:{nb}" if nb else ch
+
+
+class Outbox:
+    """Очередь на диске: кусок пишется до отправки, удаляется после ack. seq не сбрасывается."""
+
+    def __init__(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=NORMAL")
+        self.db.execute("CREATE TABLE IF NOT EXISTS outbox (ch TEXT, nb INTEGER, seq INTEGER, at REAL, data BLOB,"
+                        " sent_at REAL, PRIMARY KEY (ch, nb, seq))")
+        self.db.execute("CREATE TABLE IF NOT EXISTS seqs (ch TEXT, nb INTEGER, last INTEGER, PRIMARY KEY (ch, nb))")
+
+    def add(self, ch: str, nb: int | None, data: bytes, at: float) -> list[int]:
+        nb = nb or 0
+        row = self.db.execute("SELECT last FROM seqs WHERE ch=? AND nb=?", (ch, nb)).fetchone()
+        last = row[0] if row else 0
+        out = []
+        self.db.execute("BEGIN")
+        try:
+            for i in range(0, len(data), CHUNK):
+                last += 1
+                self.db.execute("INSERT INTO outbox VALUES (?,?,?,?,?,NULL)", (ch, nb, last, at, data[i:i + CHUNK]))
+                out.append(last)
+            self.db.execute("INSERT OR REPLACE INTO seqs VALUES (?,?,?)", (ch, nb, last))
+            self.db.execute("COMMIT")
+        except Exception:
+            self.db.execute("ROLLBACK")
+            raise
+        return out
+
+    def last_seq(self, ch: str, nb: int | None) -> int:
+        row = self.db.execute("SELECT last FROM seqs WHERE ch=? AND nb=?", (ch, nb or 0)).fetchone()
+        return row[0] if row else 0
+
+    def bump(self, ch: str, nb: int | None, last: int) -> None:
+        """Портал уже принял больше (другой ноутбук/переустановка): дальше — после его last."""
+        if last > self.last_seq(ch, nb):
+            self.db.execute("INSERT OR REPLACE INTO seqs VALUES (?,?,?)", (ch, nb or 0, int(last)))
+
+    def ack(self, ch: str, nb: int | None, seq: int) -> int:
+        return self.db.execute("DELETE FROM outbox WHERE ch=? AND nb=? AND seq<=?", (ch, nb or 0, int(seq))).rowcount
+
+    def pending(self, ch: str, nb: int | None, after: int, limit: int) -> list[tuple[int, float, bytes]]:
+        return self.db.execute("SELECT seq, at, data FROM outbox WHERE ch=? AND nb=? AND seq>? ORDER BY seq LIMIT ?",
+                               (ch, nb or 0, after, limit)).fetchall()
+
+    def first(self, ch: str, nb: int | None) -> int | None:
+        row = self.db.execute("SELECT MIN(seq) FROM outbox WHERE ch=? AND nb=?", (ch, nb or 0)).fetchone()
+        return row[0]
+
+    def drop_stale_board(self, now: float, ttl: float = BOARD_STALE) -> int:
+        n = 0
+        for ch in BOARD:
+            n += self.db.execute("DELETE FROM outbox WHERE ch=? AND at<?", (ch, now - ttl)).rowcount
+        return n
+
+    def count(self) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
+
+    def size(self) -> int:
+        return self.db.execute("SELECT COALESCE(SUM(LENGTH(data)),0) FROM outbox").fetchone()[0]
+
+    def trim(self, limit: int = MAX_QUEUE) -> bool:
+        """Очередь больше лимита: выбросить старое табло (результаты не трогать). True — было переполнение."""
+        if self.size() <= limit:
+            return False
+        for ch in BOARD:
+            while self.size() > limit:
+                row = self.db.execute("SELECT nb, seq FROM outbox WHERE ch=? ORDER BY at LIMIT 1", (ch,)).fetchone()
+                if not row:
+                    break
+                self.db.execute("DELETE FROM outbox WHERE ch=? AND nb=? AND seq<=?", (ch, row[0], row[1] + 500))
+        return True
+
+    def close(self) -> None:
+        self.db.close()
+
+
+class PortalLink:
+    """Одно соединение на Сборщик; все его каналы идут по нему."""
+
+    def __init__(self, home: Path, key: str, node: str, channels: list[tuple[str, int | None]],
+                 url: str = DEFAULT_URL, app: str = "LimitCollector", insecure_for_tests: bool = False) -> None:
+        if not url.startswith("wss://") and not insecure_for_tests:
+            raise ValueError("Портал: только wss:// (защищённое соединение)")
+        self.home, self.key, self.node, self.url, self.app = home, key.strip(), node, url, app
+        self.channels = list(channels)
+        self.session = session_id(home)
+        self.outbox = Outbox(home / "data" / "portal_outbox.db")
+        self.insecure_for_tests = insecure_for_tests
+        self.state = "connecting" if self.key else "off"   # off | connecting | live | down | error
+        self.message = "" if self.key else "выключено: нет ключа портала"
+        self.since = 0.0                                    # нет связи с этого момента
+        self.competition = ""
+        self.overflow = False
+        self.stats = {_key(c, n): {"sent": 0, "acked": 0, "last_ack": 0.0} for c, n in self.channels}
+        self._acked: dict[str, int] = {}
+        self._sent: dict[str, int] = {}
+        self._wake = asyncio.Event()
+        self._probe: asyncio.Future | None = None
+        self._ws = None
+
+    # ---------- приём от Lynx ----------
+    def enqueue(self, ch: str, nb: int | None, data: bytes, at: float | None = None) -> None:
+        if not self.key or (ch, nb) not in self.channels or not data:
+            return
+        try:
+            self.outbox.add(ch, nb, data, at or time.time())
+            if self.outbox.trim():
+                if not self.overflow:
+                    log.warning("очередь портала больше 200 МБ — старое табло выброшено")
+                self.overflow = True
+        except Exception:
+            log.exception("outbox")
+        self._wake.set()
+
+    # ---------- состояние для окна ----------
+    def status(self) -> dict:
+        q = self.outbox.count()
+        if self.state == "live":
+            text = "на связи" + (f", в очереди {q}" if q else "")
+        elif self.state == "off":
+            text = self.message or "выключено"
+        elif self.state == "error":
+            text = self.message
+        else:
+            since = dt.datetime.fromtimestamp(self.since).strftime("%H:%M") if self.since else ""
+            text = (f"нет связи с {since}" if since else "подключаюсь") + (f", в очереди {q}" if q else "") \
+                + (f" — {self.message}" if self.message else "")
+        level = "green"
+        if self.state in ("error",) or (self.state != "live" and self.since and time.time() - self.since > 60):
+            level = "red"
+        elif q or self.state != "live":
+            level = "yellow"
+        if self.state == "off":
+            level = "grey"
+        return {"state": self.state, "text": text, "level": level, "queue": q, "overflow": self.overflow,
+                "competition": self.competition, "key": mask(self.key), "channels": self.stats}
+
+    def set_key(self, key: str) -> None:
+        self.key = key.strip()
+        save_key(self.home, self.key)
+        self.state, self.message = ("connecting", "") if self.key else ("off", "выключено: нет ключа портала")
+        log.info("портал: новый ключ %s", mask(self.key))
+        self._wake.set()
+        if self._ws is not None:
+            asyncio.ensure_future(self._ws.close())
+
+    async def check(self, timeout: float = 10.0) -> str:
+        """«Проверить связь»: отдельное подключение, hello — и что ответил портал."""
+        try:
+            async with self._connect() as ws:
+                await ws.send(json.dumps(self._hello(), ensure_ascii=False))
+                msg = json.loads(await asyncio.wait_for(ws.recv(), timeout))
+        except Exception as e:
+            return f"нет ответа: {e.__class__.__name__}: {e}"
+        if msg.get("t") == "welcome":
+            return f"портал на связи: {msg.get('competition', '')}"
+        if msg.get("t") == "error":
+            return ERRORS.get(msg.get("code"), msg.get("code") or "ошибка")
+        return f"ответ портала: {msg.get('t')}"
+
+    # ---------- соединение ----------
+    def _hello(self) -> dict:
+        return {"t": "hello", "v": 1, "node": self.node, "app": self.app, "session": self.session,
+                "channels": [{"ch": c, "nb": n} if n else {"ch": c} for c, n in self.channels]}
+
+    def _connect(self):
+        from websockets.asyncio.client import connect
+        kw = {"additional_headers": {"Authorization": f"Bearer {self.key}"},
+              "ping_interval": 20, "ping_timeout": 25, "open_timeout": 15, "max_size": 2 ** 22}
+        if self.url.startswith("wss://"):
+            kw["ssl"] = ssl.create_default_context()          # сертификат проверяется всегда
+        return connect(self.url, **kw)
+
+    def call(self, coro_fn, done=None) -> None:
+        """Из окна (другой поток): выполнить в цикле Сборщика; done(result) — в потоке цикла."""
+        loop = getattr(self, "loop", None)
+        if loop is None:
+            return
+        def go():
+            fut = asyncio.ensure_future(coro_fn())
+            if done:
+                fut.add_done_callback(lambda f: done(f.result() if not f.exception() else str(f.exception())))
+        loop.call_soon_threadsafe(go)
+
+    async def run(self) -> None:
+        self.loop = asyncio.get_running_loop()
+        attempt = 0
+        while True:
+            if not self.key:
+                self.state = "off"
+                self._wake.clear()
+                await self._wake.wait()
+                continue
+            wait = None
+            try:
+                async with self._connect() as ws:
+                    self._ws = ws
+                    attempt = 0
+                    wait = await self._session(ws)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                if self.state == "live" or not self.since:
+                    self.since = time.time()
+                if self.state != "down" or self.message != e.__class__.__name__:
+                    log.info("портал: нет связи (%s)", e.__class__.__name__)
+                self.state = "down"
+                self.message = e.__class__.__name__
+            finally:
+                self._ws = None
+            if self.state == "live":
+                self.state, self.since = "down", time.time()
+            if wait == "stop":                                   # bad_key — ждать новый ключ
+                self._wake.clear()
+                key = self.key
+                while self.key == key:
+                    self._wake.clear()
+                    await self._wake.wait()
+                continue
+            delay = wait if isinstance(wait, float) else BACKOFF[min(attempt, len(BACKOFF) - 1)]
+            attempt += 1
+            await asyncio.sleep(delay)
+
+    async def _session(self, ws):
+        await ws.send(json.dumps(self._hello(), ensure_ascii=False))
+        first = json.loads(await asyncio.wait_for(ws.recv(), 15))
+        if first.get("t") == "error":
+            return self._error(first)
+        if first.get("t") != "welcome":
+            raise ConnectionError(f"ожидался welcome, пришло {first.get('t')}")
+        self.competition = str(first.get("competition") or "")
+        last = first.get("last") or {}
+        self._sent.clear()
+        self._acked.clear()
+        dropped = self.outbox.drop_stale_board(time.time())
+        if dropped:
+            log.info("портал: старое табло не отправляется (%d кусков)", dropped)
+        for c, n in self.channels:
+            k = _key(c, n)
+            got = int(last.get(k, 0) or 0)
+            self.outbox.ack(c, n, got)               # портал уже принял — из очереди
+            self.outbox.bump(c, n, got)
+            self._acked[k] = self._sent[k] = got
+        self.state, self.message, self.since = "live", "", 0.0
+        log.info("портал: на связи, %s · ключ %s", self.competition, mask(self.key))
+        sender = asyncio.ensure_future(self._sender(ws))
+        try:
+            async for raw in ws:
+                msg = json.loads(raw)
+                t = msg.get("t")
+                if t == "ack":
+                    c, n, seq = msg.get("ch"), msg.get("nb") or None, int(msg.get("seq") or 0)
+                    k = _key(c, n)
+                    self.outbox.ack(c, n, seq)
+                    self._acked[k] = max(self._acked.get(k, 0), seq)
+                    st = self.stats.setdefault(k, {"sent": 0, "acked": 0, "last_ack": 0.0})
+                    st["acked"], st["last_ack"] = self._acked[k], time.time()
+                    self._wake.set()
+                elif t == "error":
+                    return self._error(msg)
+        finally:
+            sender.cancel()
+        return None
+
+    def _error(self, msg: dict):
+        code = str(msg.get("code") or "")
+        self.message = ERRORS.get(code, code or "ошибка портала")
+        log.warning("портал: %s", self.message)
+        if code == "bad_key":
+            self.state = "error"
+            return "stop"
+        self.state = "error" if code == "not_today" else "down"
+        if not self.since:
+            self.since = time.time()
+        return RETRY.get(code, 15.0)
+
+    async def _sender(self, ws) -> None:
+        """По каждому каналу — строго по порядку seq; каналы друг друга не держат (окно на канал)."""
+        while True:
+            self._wake.clear()
+            busy = False
+            now = time.time()
+            for c, n in self.channels:
+                k = _key(c, n)
+                room = WINDOW - (self._sent.get(k, 0) - self._acked.get(k, 0))
+                if room <= 0:
+                    continue
+                rows = self.outbox.pending(c, n, self._sent.get(k, 0), room)
+                for seq, at, data in rows:
+                    if c in BOARD and now - at > BOARD_STALE:   # табло устарело — не нужно
+                        self.outbox.ack(c, n, seq)
+                        self._sent[k] = seq
+                        continue
+                    msg = {"t": "data", "ch": c, "seq": seq, "at": _iso(at), "b64": base64.b64encode(data).decode()}
+                    if n:
+                        msg["nb"] = n
+                    await ws.send(json.dumps(msg))
+                    self._sent[k] = seq
+                    self.stats.setdefault(k, {"sent": 0, "acked": 0, "last_ack": 0.0})["sent"] = seq
+                    busy = True
+            if not busy:
+                try:
+                    await asyncio.wait_for(self._wake.wait(), 1.0)
+                except asyncio.TimeoutError:
+                    pass
+            else:
+                await asyncio.sleep(0)

@@ -1,0 +1,180 @@
+"""Отправка на портал БФЛА: очередь на диске, порядок seq, ack, обрыв связи, ошибки ключа."""
+import asyncio
+import base64
+import json
+import logging
+import time
+
+import pytest
+
+from limit_arena.collector import portal as P
+from limit_arena.collector.app import Collector, Config
+
+KEY = "BFLA-12-abcdefghijklmnopqrstuvwxyz012345"
+
+
+class FakePortal:
+    """Приёмник /ws/lynx-ingest/: welcome с last, ack на каждый кусок, защита от повторов по seq."""
+
+    def __init__(self, error=None, last=None):
+        self.error, self.last = error, dict(last or {})
+        self.got: dict[str, list[int]] = {}
+        self.data: dict[str, bytes] = {}
+        self.auth = []
+        self.hellos = []
+        self.conns = []
+
+    async def handler(self, ws):
+        self.conns.append(ws)
+        self.auth.append(ws.request.headers.get("Authorization"))
+        hello = json.loads(await ws.recv())
+        self.hellos.append(hello)
+        if self.error:
+            await ws.send(json.dumps({"t": "error", "code": self.error}))
+            await ws.close()
+            return
+        await ws.send(json.dumps({"t": "welcome", "competition": "Тест", "last": self.last}))
+        async for raw in ws:
+            m = json.loads(raw)
+            k = f"{m['ch']}:{m['nb']}" if m.get("nb") else m["ch"]
+            if m["seq"] <= self.last.get(k, 0):
+                continue                                   # повтор — не принимаем второй раз
+            self.got.setdefault(k, []).append(m["seq"])
+            self.data[k] = self.data.get(k, b"") + base64.b64decode(m["b64"])
+            self.last[k] = m["seq"]
+            await ws.send(json.dumps({"t": "ack", "ch": m["ch"], "nb": m.get("nb"), "seq": m["seq"]}))
+
+    async def start(self):
+        from websockets.asyncio.server import serve
+        self.srv = await serve(self.handler, "127.0.0.1", 0)
+        self.port = list(self.srv.sockets)[0].getsockname()[1]
+        return f"ws://127.0.0.1:{self.port}/ws/lynx-ingest/"
+
+    async def drop_all(self):
+        for ws in list(self.conns):
+            await ws.close()
+
+
+def link(tmp_path, url, channels=(("field", 1), ("field_board", 1)), key=KEY):
+    return P.PortalLink(tmp_path, key, "Сектор 1", list(channels), url=url, insecure_for_tests=True)
+
+
+async def until(cond, sec=5.0):
+    t = time.time()
+    while not cond():
+        if time.time() - t > sec:
+            raise AssertionError("не дождались")
+        await asyncio.sleep(0.02)
+
+
+def test_only_wss(tmp_path):
+    with pytest.raises(ValueError):
+        P.PortalLink(tmp_path, KEY, "x", [("finish", None)], url="ws://portal.bfla.eu/ws/lynx-ingest/")
+
+
+def test_outbox_seq_survives_restart_and_splits_64k(tmp_path):
+    ob = P.Outbox(tmp_path / "o.db")
+    assert ob.add("field", 1, b"a" * (P.CHUNK * 2 + 10), time.time()) == [1, 2, 3]
+    ob.ack("field", 1, 3)
+    ob.close()
+    ob = P.Outbox(tmp_path / "o.db")
+    assert ob.add("field", 1, b"b", time.time()) == [4]          # seq не сбрасывается
+    assert ob.add("finish", None, b"c", time.time()) == [1]      # каналы независимы
+
+
+def test_sends_in_order_with_auth_and_acks(tmp_path):
+    async def go():
+        fp = FakePortal()
+        url = await fp.start()
+        L = link(tmp_path, url)
+        task = asyncio.ensure_future(L.run())
+        for i in range(30):
+            L.enqueue("field", 1, f"chunk{i};".encode())
+        await until(lambda: fp.got.get("field:1") and len(fp.got["field:1"]) == 30)
+        await until(lambda: L.outbox.count() == 0)
+        task.cancel()
+        assert fp.got["field:1"] == list(range(1, 31))
+        assert fp.auth[0] == f"Bearer {KEY}"
+        assert fp.hellos[0]["channels"] == [{"ch": "field", "nb": 1}, {"ch": "field_board", "nb": 1}]
+        assert fp.data["field:1"] == b"".join(f"chunk{i};".encode() for i in range(30))
+        assert L.status()["state"] == "live"
+    asyncio.run(go())
+
+
+def test_outage_resumes_without_gaps_or_repeats_board_stale_dropped(tmp_path):
+    async def go():
+        fp = FakePortal()
+        url = await fp.start()
+        L = link(tmp_path, url)
+        task = asyncio.ensure_future(L.run())
+        L.enqueue("field", 1, b"r1")
+        await until(lambda: fp.got.get("field:1") == [1])
+        fp.srv.close()                                       # портал недоступен
+        await fp.drop_all()
+        await fp.srv.wait_closed()
+        await until(lambda: L.state != "live")
+        for i in range(2, 6):
+            L.enqueue("field", 1, f"r{i}".encode())
+        L.enqueue("field_board", 1, b"old timer", at=time.time() - 60)     # табло устарело
+        assert L.status()["queue"] >= 5
+        from websockets.asyncio.server import serve
+        fp.srv = await serve(fp.handler, "127.0.0.1", fp.port)            # связь вернулась
+        await until(lambda: fp.got.get("field:1") == [1, 2, 3, 4, 5], sec=10)
+        await until(lambda: L.outbox.count() == 0)
+        task.cancel()
+        assert "field_board:1" not in fp.got                 # старое табло не «проигрывается»
+        assert fp.data["field:1"] == b"r1r2r3r4r5"
+    asyncio.run(go())
+
+
+def test_restart_continues_after_portal_last(tmp_path):
+    async def go():
+        fp = FakePortal(last={"field:1": 2})
+        url = await fp.start()
+        L = link(tmp_path, url)
+        for i in range(1, 5):
+            L.enqueue("field", 1, f"x{i}".encode())          # 1..4 в очереди, портал уже принял 1..2
+        task = asyncio.ensure_future(L.run())
+        await until(lambda: L.outbox.count() == 0)
+        task.cancel()
+        assert fp.got["field:1"] == [3, 4]
+    asyncio.run(go())
+
+
+def test_bad_key_stops_and_queues(tmp_path, caplog):
+    async def go():
+        fp = FakePortal(error="bad_key")
+        url = await fp.start()
+        L = link(tmp_path, url)
+        task = asyncio.ensure_future(L.run())
+        L.enqueue("field", 1, b"keep me")
+        await until(lambda: L.state == "error")
+        await asyncio.sleep(2.5)
+        task.cancel()
+        assert len(fp.hellos) == 1                           # не переподключается
+        st = L.status()
+        assert st["text"] == "Ключ портала не подходит" and st["level"] == "red" and st["queue"] == 1
+    caplog.set_level(logging.INFO)
+    asyncio.run(go())
+    assert KEY not in caplog.text and KEY[:8] in P.mask(KEY)
+
+
+def test_collector_feeds_portal_channels(tmp_path):
+    col = Collector(Config(home=tmp_path, kind="finish", raw=False, announce=False))
+    col.portal = link(tmp_path, "ws://127.0.0.1:1/", channels=col.portal_channels())
+    col.feed("results", b"hello")
+    col.feed("timer", b"12.3")
+    assert col.portal.outbox.pending("finish", None, 0, 10)[0][2] == b"hello"
+    assert col.portal.outbox.pending("finish_board", None, 0, 10)[0][2] == b"12.3"
+    col.store.close()
+
+
+def test_field_without_sector_sends_nothing(tmp_path):
+    col = Collector(Config(home=tmp_path, kind="field", raw=False, announce=False))
+    assert col.portal_channels() == []
+    col.store.close()
+    col = Collector(Config(home=tmp_path / "r", kind="reaction", raw=False, announce=False))
+    col.portal = link(tmp_path / "r", "ws://127.0.0.1:1/", channels=col.portal_channels())
+    assert col.feed("reaction", b"RIF;1;0.143") == []
+    assert col.portal.outbox.count() == 1
+    col.store.close()
