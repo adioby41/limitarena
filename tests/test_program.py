@@ -86,7 +86,7 @@ def test_high_jump_shows_last_nine_heights():
               "roster": {"7|3": {"1": {"bib": "1", "name": "Анна ЖУК", "team": "Минская"},
                                  "2": {"bib": "2", "name": "Ирина ЛЯХ", "team": "Минская"}}}}
     t = T.field_table(m, "7", "3")
-    assert [c["label"] for c in t["columns"] if c["kind"] == "attempt"] == hts[3:]
+    assert [c["label"] for c in t["columns"] if c.get("kind") == "attempt"] == hts[3:]
     early = t["rows"][1]                       # выбыла на 1.53 — в видимых высотах пусто, есть место и результат
     assert early["place"] == "2" and early["result"] == hts[0] and all(early[f"a{i}"] == "" for i in range(9))
 
