@@ -116,20 +116,46 @@ def main(argv: list[str] | None = None) -> None:
     from ..licence import Guard
     from ..winapp import set_app_id
     set_app_id("Screen")
-    app = QGuiApplication(sys.argv[:1])
+    from PySide6.QtWidgets import QApplication             # QApplication — ради значка в трее
+    app = QApplication(sys.argv[:1])
+    app.setQuitOnLastWindowClosed(False)                   # окна закрыли — экран живёт в трее
     from PySide6.QtGui import QIcon
     _ico = Path(__file__).resolve().parent.parent / "screen" / "assets" / "icons" / "screen.png"
     if _ico.exists():
         app.setWindowIcon(QIcon(str(_ico)))
     app.setApplicationName("LIMIT Экран")
-    ScreenApp(app, url=collector, mode=a.mode, layout=a.layout, monitor=a.monitor,
+    scr = ScreenApp(app, url=collector, mode=a.mode, layout=a.layout, monitor=a.monitor,
               geometry=a.geometry, background=a.background, preview=a.preview, demo=a.demo,
               control_port=control_port, ident={"id": settings["id"], "name": name, "group": settings.get("group", "")},
               on_settings=save, cache_dir=home / "cache", schedule_items=settings.get("schedule"),
               program=settings.get("program"), profile=settings.get("profile", ""),
               profiles=settings.get("profiles") or {}, pv_on_top=settings.get("preview_on_top", True),
               licence=Guard(home), ruler=settings.get("ruler"), flags=settings.get("flags", True))
+    tray = _tray(app, scr, name)
     sys.exit(app.exec())
+
+
+def _tray(app, scr, name: str):
+    """Значок в трее: экран запущен, даже если окно закрыто (Alt+F4) или на другом мониторе."""
+    from PySide6.QtWidgets import QMenu, QSystemTrayIcon
+    if not QSystemTrayIcon.isSystemTrayAvailable():
+        app.setQuitOnLastWindowClosed(True)
+        return None
+    tray = QSystemTrayIcon(app.windowIcon(), app)
+    tray.setToolTip(f"LIMIT Экран · {name}")
+    menu = QMenu()
+    def show():
+        for w in (scr.pv, scr.out):
+            if w is not None:
+                w.show(); w.raise_(); w.requestActivate()
+    menu.addAction("Показать окно", show)
+    menu.addSeparator()
+    menu.addAction("Закрыть экран", app.quit)
+    tray.setContextMenu(menu)
+    tray.activated.connect(lambda reason: show() if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
+    tray.show()
+    tray._menu = menu
+    return tray
 
 
 if __name__ == "__main__":

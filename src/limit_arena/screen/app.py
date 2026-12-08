@@ -269,6 +269,8 @@ class ScreenApp:
                         "connected": self.model.connected}
         if not self.show_flags:                         # «Флаги команд» выключены в Контроллере
             view = _no_flags(view)
+        # не добавлен в Контроллер — на заставке крупно свой адрес (ввести в Контроллере вручную)
+        view = dict(view, controlled=bool(self.client._controllers), ip=self._my_addr())
         # Контроллеру — что показано сейчас (тот же кадр рисуется у него в предпросмотре)
         self.client.status = {"locked": not self._lic_ok, "flags": self.show_flags,
                               "ruler": {k: self.ruler.get(k) for k in ("from", "to", "from3", "to3", "flip", "bg")}
@@ -286,6 +288,16 @@ class ScreenApp:
             state = "на связи" if self.model.connected else "нет связи со Сборщиком"
             top = "поверх окон" if self.pv_on_top else "обычное окно"
             self.pv.setTitle(f"LIMIT Экран v{_ver()} — {self.model.node or '—'} · {state} · {top} (T)")
+
+    def _my_addr(self) -> str:
+        now = time.time()
+        if now - getattr(self, "_addr_at", 0) > 15:
+            from ..net.discovery import ip_rank, local_ipv4
+            ips = sorted(local_ipv4(), key=ip_rank)
+            port = self.client.control_port
+            self._addr = (ips[0] if ips else "") + (f":{port}" if ips and port and port != 8094 else "")
+            self._addr_at = now
+        return self._addr
 
     # ---------- программа: таблицы, слайдер, очередь ----------
     def _model_for(self, src: str | None) -> ScreenModel | None:

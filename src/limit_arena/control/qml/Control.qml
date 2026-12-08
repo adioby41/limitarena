@@ -56,6 +56,7 @@ Rectangle {
     readonly property string gkind: group === "" ? "all" : (group === "@big" ? "big" : "small")
     // "@big" / "@small" — тип экрана (⚙ на карточке), остальное — созданные группы
     function gname(g) { return g === "" ? "все экраны" : (g === "@big" ? "Большой экран" : (g === "@small" ? "Маленький экран" : g)) }
+    function online(g) { return screens.filter(function(s) { return s.online && root.inG(s, g) }).length }
     function inG(s, g) { return g === "" || (g === "@big" || g === "@small" ? "@" + s.size === g : s.group === g) }
     readonly property string groupShown: {
         var keys = screens.filter(function(s) { return s.online && root.inG(s, group) })
@@ -142,7 +143,7 @@ Rectangle {
                 }
             }
             RowLayout {
-                Pill { label: "Добавить файл…"; onClicked: fileDlg.open() }
+                Pill { label: "Добавить файл"; onClicked: fileDlg.open() }
                 Item { Layout.fillWidth: true }
                 Pill { label: "Закрыть"; onClicked: mediaPop.close() }
             }
@@ -380,7 +381,7 @@ Rectangle {
             RowLayout {
                 Item { Layout.fillWidth: true }
                 Pill { label: "Закрыть"; onClicked: athPop.close() }
-                Pill { label: "Загрузить файл…"; active: true; onClicked: athDlg.open() }
+                Pill { label: "Загрузить файл"; active: true; onClicked: athDlg.open() }
             }
         }
     }
@@ -695,7 +696,7 @@ Rectangle {
                     displayText: (control && control.profile) || "По дням (без мероприятия)"
                     onActivated: function(i) { if (opts[i] !== control.profile) { profAsk.name = opts[i]; profAsk.open() } }
                 }
-                Pill { label: "Новое…"; anchors.verticalCenter: parent.verticalCenter; onClicked: { newProf.text = ""; profNew.open() } }
+                Pill { label: "Новое"; anchors.verticalCenter: parent.verticalCenter; onClicked: { newProf.text = ""; profNew.open() } }
                 Pill { label: "Отчёт PDF"; anchors.verticalCenter: parent.verticalCenter
                        onClicked: { repPop.url = control.makeReport(); repPop.open() } }
                 Row {                                         // настройка соревнования — для всех экранов
@@ -741,12 +742,12 @@ Rectangle {
             spacing: 8
             Text { text: "ГРУППА"; color: root.muted; font.family: root.head; font.pixelSize: 16; height: 34
                    verticalAlignment: Text.AlignVCenter; rightPadding: 6 }
-            Pill { label: "Все экраны"; active: root.group === ""; onClicked: root.group = "" }
-            Pill { label: "Большой экран"; active: root.group === "@big"; onClicked: root.group = "@big" }
-            Pill { label: "Маленький экран"; active: root.group === "@small"; onClicked: root.group = "@small" }
+            Pill { label: "Все экраны (" + root.online("") + ")"; active: root.group === ""; onClicked: root.group = "" }
+            Pill { label: "Большой экран (" + root.online("@big") + ")"; active: root.group === "@big"; onClicked: root.group = "@big" }
+            Pill { label: "Маленький экран (" + root.online("@small") + ")"; active: root.group === "@small"; onClicked: root.group = "@small" }
             Repeater {
                 model: root.groups
-                Pill { label: modelData; active: root.group === modelData; onClicked: root.group = modelData }
+                Pill { label: modelData + " (" + root.online(modelData) + ")"; active: root.group === modelData; onClicked: root.group = modelData }
             }
             Pill { label: "+ Группа"; onClicked: { newGrp.text = ""; grpErr.text = ""; grpPop.open() } }
             Pill { visible: root.group !== "" && root.group[0] !== "@"; label: "✕ убрать «" + root.group + "»"; danger: true
@@ -788,11 +789,11 @@ Rectangle {
                        verticalAlignment: Text.AlignVCenter; width: Math.min(implicitWidth, 220); elide: Text.ElideRight }
                 // набор кнопок по виду группы: все экраны / большой / маленькие (и свои группы)
                 Pill { label: "Live"; active: root.groupShown === "live"; onClicked: root.guard(root.group, "live", "") }
-                Pill { visible: root.gkind === "small"; label: "Слайдер…"; active: root.groupShown === "logos"
+                Pill { visible: root.gkind === "small"; label: "Слайдер"; active: root.groupShown === "logos"
                        onClicked: slidePop.openFor("group:" + root.group, root.gname(root.group)) }
-                Pill { visible: root.gkind !== "all"; label: "Медиа…"; active: root.groupShown === "media"
+                Pill { visible: root.gkind !== "all"; label: "Медиа"; active: root.groupShown === "media"
                        onClicked: mediaPop.openFor("group:" + root.group, root.gname(root.group)) }
-                Pill { visible: root.gkind === "big"; label: "План…"
+                Pill { visible: root.gkind === "big"; label: "План"
                        onClicked: root.startPlan("tables", "group:" + root.group, root.gname(root.group), null, []) }
                 Pill { visible: root.gkind !== "big"; label: "LIMIT"; active: root.groupShown === "logo"
                        onClicked: root.guard(root.group, "logo", "") }
@@ -896,6 +897,7 @@ Rectangle {
                             readonly property var s: root.screens[index] || ({})
                             readonly property var qi: s.qinfo || ({})
                             property bool showSettings: false
+                            property bool showMore: false
                             property bool showText: false
                             // ширина по окну: столько карточек в ряд, сколько влезает (не уже 360)
                             readonly property int cols: Math.max(1, Math.floor((screensFlow.width + 18) / (root.cardMin + 18)))
@@ -958,6 +960,8 @@ Rectangle {
                                            onClicked: control.moveScreen(card.s.addr, -1) }
                                     Pill { label: "▶"; height: 30; width: 34; visible: index < root.screens.length - 1
                                            onClicked: control.moveScreen(card.s.addr, 1) }
+                                    Pill { label: card.showMore ? "▴" : "▾"; height: 30; width: 34; active: card.showMore
+                                           onClicked: card.showMore = !card.showMore }   // остальные кнопки экрана
                                     Pill { label: "⚙"; height: 30; active: card.showSettings
                                            // версия экрана не та, что у Контроллера, — ⚙ красная: обновите экран
                                            danger: !!card.s.version && typeof appVersion !== "undefined" && card.s.version !== appVersion
@@ -1070,23 +1074,33 @@ Rectangle {
                                     Text { text: card.s.addr + (card.s.version ? "  ·  v" + card.s.version : ""); font.pixelSize: 12
                                            color: card.s.version && typeof appVersion !== "undefined" && card.s.version !== appVersion ? root.red : root.muted }
                                 }
-                                // экран отдельно: всё, что нужно табло; для большого — ещё таблицы и план в «Ещё ▾»
+                                // кнопки экрана по типу: три главные, остальное — «▾» в шапке карточки
                                 Flow {
                                     Layout.fillWidth: true
                                     spacing: 8
+                                    readonly property bool big: card.s.size === "big"
                                     Pill { label: "Live"; active: root.shownKey(card.s) === "live"; onClicked: control.show(card.s.addr, "live", "") }
-                                    Pill { label: "Победитель"; active: card.s.override === "winner"; onClicked: control.show(card.s.addr, "winner", "") }
-                                    Pill { label: "Топ-3"; active: card.s.override === "top3"; onClicked: control.show(card.s.addr, "top3", "") }
-                                    Pill { label: "Слайдер…"; active: card.s.override === "item" && card.s.view && card.s.view.mode === "slider"
+                                    Pill { visible: !parent.big; label: "Победитель"; active: card.s.override === "winner"; onClicked: control.show(card.s.addr, "winner", "") }
+                                    Pill { visible: !parent.big; label: "Топ-3"; active: card.s.override === "top3"; onClicked: control.show(card.s.addr, "top3", "") }
+                                    Pill { visible: parent.big; label: "План"
+                                           onClicked: root.startPlan("tables", card.s.addr, card.s.name, card.s.program, card.s.schedule) }
+                                    Pill { visible: parent.big; label: "Медиа"; active: card.s.override === "media"; onClicked: mediaPop.openFor(card.s.addr, card.s.name) }
+                                }
+                                Flow {
+                                    visible: card.showMore
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    readonly property bool big: card.s.size === "big"
+                                    Pill { label: "Слайдер"; active: card.s.override === "item" && card.s.view && card.s.view.mode === "slider"
                                            onClicked: slidePop.openFor(card.s.addr, card.s.name) }
-                                    Pill { label: "Медиа…"; active: card.s.override === "media"; onClicked: mediaPop.openFor(card.s.addr, card.s.name) }
-                                    Pill { label: "Текст…"; active: card.s.override === "text"
+                                    Pill { visible: !parent.big; label: "Медиа"; active: card.s.override === "media"; onClicked: mediaPop.openFor(card.s.addr, card.s.name) }
+                                    Pill { label: "Текст"; active: card.s.override === "text"
                                            onClicked: { card.showText = true; txt.forceActiveFocus() } }
-                                    Pill { label: "Отсчёт…"; active: card.s.override === "countdown"; onClicked: cdPop.openFor(card.s.addr, card.s.name) }
+                                    Pill { label: "Отсчёт"; active: card.s.override === "countdown"; onClicked: cdPop.openFor(card.s.addr, card.s.name) }
+                                    Pill { visible: parent.big; label: "Победитель"; active: card.s.override === "winner"; onClicked: control.show(card.s.addr, "winner", "") }
+                                    Pill { visible: parent.big; label: "Топ-3"; active: card.s.override === "top3"; onClicked: control.show(card.s.addr, "top3", "") }
                                     Pill { label: "LIMIT"; active: card.s.override === "logo"; onClicked: control.show(card.s.addr, "logo", "") }
                                     Pill { label: "Пусто"; active: card.s.override === "blank"; onClicked: control.show(card.s.addr, "blank", "") }
-                                    Pill { visible: card.s.size === "big"; label: "План…"
-                                           onClicked: root.startPlan("tables", card.s.addr, card.s.name, card.s.program, card.s.schedule) }
                                 }
                                 // что сейчас особого: представление, «показано сейчас», пауза
                                 Flow {
@@ -1302,7 +1316,7 @@ Rectangle {
                 }
             }
         }
-        Text { visible: !recPop.folded && root.recs.length > 3; text: "и ещё " + (root.recs.length - 3) + "…"; color: root.muted
+        Text { visible: !recPop.folded && root.recs.length > 3; text: "и ещё " + (root.recs.length - 3) ; color: root.muted
                font.pixelSize: 12; anchors.horizontalCenter: parent.horizontalCenter }
     }
 
@@ -1356,7 +1370,7 @@ Rectangle {
             }
             RowLayout {
                 Item { Layout.fillWidth: true }
-                Pill { label: "Из файла…"; onClicked: keyDlg.open() }
+                Pill { label: "Из файла"; onClicked: keyDlg.open() }
                 Pill { label: "Применить"; active: true
                        onClicked: { keyGate.err = control.applyKey(keyIn.text); if (!keyGate.err) keyIn.text = "" } }
             }

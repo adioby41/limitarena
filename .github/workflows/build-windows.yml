@@ -39,14 +39,14 @@ jobs:
       - name: Build LimitCollector
         run: >
           pyinstaller --noconfirm --clean --onedir --name LimitCollector --windowed --icon packaging/icons/collector.ico
-          --paths src packaging/collector_entry.py
+          --hidden-import PySide6.QtWidgets --paths src packaging/collector_entry.py
       - name: Build LimitScreen
         run: >
           pyinstaller --noconfirm --clean --onedir --name LimitScreen --windowed --icon packaging/icons/screen.ico
           --paths src
           --add-data "src/limit_arena/screen/qml;limit_arena/screen/qml"
           --add-data "src/limit_arena/screen/assets;limit_arena/screen/assets"
-          --hidden-import PySide6.QtQuick --hidden-import PySide6.QtQml --hidden-import PySide6.QtMultimedia
+          --hidden-import PySide6.QtQuick --hidden-import PySide6.QtQml --hidden-import PySide6.QtMultimedia --hidden-import PySide6.QtWidgets
           packaging/screen_entry.py
       - name: Build LimitControl
         run: >

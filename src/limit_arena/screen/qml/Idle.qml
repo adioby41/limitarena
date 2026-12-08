@@ -9,7 +9,7 @@ Item {
     property bool compact: true
     readonly property real u: theme.u
     readonly property bool hasLogo: typeof logoUrl !== "undefined" && logoUrl !== ""
-    readonly property bool showTime: !!(view && view.timeOfDay)
+    readonly property bool showTime: !!(view && view.timeOfDay) || !!(view && view.controlled === false && view.ip)
 
     Image {
         visible: idle.hasLogo
@@ -31,17 +31,17 @@ Item {
         font.pixelSize: (idle.showTime ? 96 : 128) * u
     }
     Text {
-        visible: idle.showTime
+        visible: !!(view && view.timeOfDay) && !(view.controlled === false && view.ip)
         anchors.horizontalCenter: parent.horizontalCenter
         y: 128 * u
         text: view.timeOfDay || ""
         color: theme.text2; font.family: theme.font; font.pixelSize: 30 * u
     }
-    Text {
-        visible: view && view.connected === false
+    Text {                         // экран ещё не в Контроллере — его адрес, чтобы добавить вручную
+        visible: !!(view && view.controlled === false && view.ip)
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom; anchors.bottomMargin: 4 * u
-        text: "нет связи со Сборщиком"
-        color: theme.text2; font.family: theme.font; font.pixelSize: 14 * u
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 2 * u
+        text: view.ip || ""
+        color: theme.accent; font.family: theme.font; font.pixelSize: 28 * u
     }
 }
