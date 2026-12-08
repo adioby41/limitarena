@@ -1,24 +1,24 @@
-﻿; LIMIT Арена — установщик (Inno Setup 6). Собирается в CI: iscc /DVER=0.9.x installer.iss
+﻿; LIMIT Арена — установщик (Inno Setup 6). Собирается в CI: iscc /DAPPVER=0.9.x installer.iss
 ; Ставит три программы (можно выбрать), ярлыки в «Пуск» и на рабочий стол, правила брандмауэра Windows
 ; (экраны и Сборщики сразу видны в сети). Данные и настройки пишутся рядом с программами — папке даны права.
 
-#ifndef VER
-  #define VER "0.9"
+#ifndef APPVER
+  #define APPVER "0.9"
 #endif
 #define SRC "..\LIMIT_Arena"
 
 [Setup]
 AppId={{6E1A3C52-8D7B-4C1F-9B2E-4A7D1E0C5F31}
 AppName=LIMIT Арена
-AppVersion={#VER}
-AppVerName=LIMIT Арена {#VER}
+AppVersion={#APPVER}
+AppVerName=LIMIT Арена {#APPVER}
 AppPublisher=Белорусская федерация лёгкой атлетики
 DefaultDirName={autopf}\LIMIT Arena
 DefaultGroupName=LIMIT Арена
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 OutputDir=..\dist
-OutputBaseFilename=LIMIT_Arena_Setup_v{#VER}
+OutputBaseFilename=LIMIT_Arena_Setup_v{#APPVER}
 SetupIconFile=icons\control.ico
 UninstallDisplayIcon={app}\Контроллер\LimitControl.exe
 Compression=lzma2/max

@@ -87,7 +87,7 @@ jobs:
         run: |
           choco install innosetup -y --no-progress | Out-Null
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          & $iscc "/DVER=$env:VER" packaging/installer.iss
+          & $iscc "/DAPPVER=$env:VER" packaging/installer.iss
           if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
           Get-ChildItem dist/LIMIT_Arena_Setup_*.exe
       - name: Smoke test (exe start)
