@@ -149,6 +149,56 @@ Rectangle {
         }
     }
 
+    // ---------- «План»: Таблицы · Программа · Расписание · Текст — одно окно с вкладками ----------
+    property var plan: ({ target: "", title: "", prog: null, sched: [] })
+    function startPlan(tab, t, title, prog, sched) {
+        plan = { target: t, title: title, prog: prog || null, sched: sched || [] };
+        openPlan(tab);
+    }
+    function openPlan(tab) {
+        if (tab === "tables") progPop.openTables(plan.target, plan.title);
+        else if (tab === "program") progPop.openFor(plan.target, plan.title, plan.prog);
+        else if (tab === "schedule") schedPop.openFor(plan.target, plan.title, plan.sched);
+        else if (tab === "text") planText.openFor(plan.target, plan.title);
+    }
+    component PlanTabs: Row {
+        id: pt
+        property string cur: ""
+        property var host
+        spacing: 8
+        Repeater {
+            model: [["tables", "Таблицы"], ["program", "Программа"], ["schedule", "Расписание"], ["text", "Текст"]]
+            Pill { label: modelData[1]; active: pt.cur === modelData[0]
+                   onClicked: if (pt.cur !== modelData[0]) { pt.host.close(); root.openPlan(modelData[0]) } }
+        }
+    }
+    Popup {
+        id: planText
+        property string target: ""
+        property string title: ""
+        function openFor(t, ttl) { target = t; title = ttl; planTxt.text = ""; open(); planTxt.forceActiveFocus() }
+        anchors.centerIn: Overlay.overlay
+        width: 760; modal: true; padding: 20
+        background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
+        ColumnLayout {
+            anchors.fill: parent; spacing: 12
+            PlanTabs { cur: "text"; host: planText }
+            Text { text: "ТЕКСТ · " + planText.title; color: root.ecru; font.family: root.head; font.pixelSize: 18 }
+            Field { id: planTxt; Layout.fillWidth: true; placeholderText: "Текст на экран"; onAccepted: planTxtBtn.clicked() }
+            RowLayout {
+                Item { Layout.fillWidth: true }
+                Pill { label: "Отмена"; onClicked: planText.close() }
+                Pill { id: planTxtBtn; label: "Показать"; active: true
+                       onClicked: {
+                           if (!planTxt.text) return;
+                           if (planText.target.indexOf("group:") === 0) root.guard(planText.target.substring(6), "text", planTxt.text);
+                           else control.show(planText.target, "text", planTxt.text);
+                           planText.close();
+                       } }
+            }
+        }
+    }
+
     // ---------- расписание вывода ----------
     ListModel { id: schedModel }
     Popup {
@@ -175,11 +225,12 @@ Rectangle {
             close();
         }
         anchors.centerIn: Overlay.overlay
-        width: 760; height: Math.min(640, 200 + schedModel.count * 50)
+        width: 760; height: Math.min(680, 250 + schedModel.count * 50)
         modal: true; padding: 20
         background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
         ColumnLayout {
             anchors.fill: parent; spacing: 10
+            PlanTabs { cur: "schedule"; host: schedPop }
             Text { text: "РАСПИСАНИЕ · " + schedPop.title; color: root.ecru; font.family: root.head; font.pixelSize: 18 }
             Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 12
                    text: "В указанное время экран сам переключится. Идёт забег или попытка — переключится сразу после. "
@@ -461,6 +512,8 @@ Rectangle {
         GridLayout {
             anchors.fill: parent; columnSpacing: 20; rowSpacing: 14
             columns: progPop.narrow || progPop.tablesOnly ? 1 : 3
+            PlanTabs { visible: !progPop.introMode; cur: progPop.tablesOnly ? "tables" : "program"; host: progPop
+                       Layout.columnSpan: progPop.narrow || progPop.tablesOnly ? 1 : 3 }
             // ---- что можно вывести ----
             ColumnLayout {
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 3
@@ -739,19 +792,8 @@ Rectangle {
                        onClicked: slidePop.openFor("group:" + root.group, root.gname(root.group)) }
                 Pill { visible: root.gkind !== "all"; label: "Медиа…"; active: root.groupShown === "media"
                        onClicked: mediaPop.openFor("group:" + root.group, root.gname(root.group)) }
-                Pill { id: planBtn; visible: root.gkind === "big"; label: "План ▾"; onClicked: planPop.open() }
-                Popup {
-                    id: planPop
-                    parent: planBtn; y: planBtn.height + 4; margins: 8; padding: 8
-                    background: Rectangle { radius: 12; color: "#24282C"; border.color: root.line }
-                    Column {
-                        spacing: 6
-                        Pill { width: 200; label: "Таблицы…"; onClicked: { planPop.close(); progPop.openTables("group:" + root.group, root.gname(root.group)) } }
-                        Pill { width: 200; label: "Программа…"; onClicked: { planPop.close(); progPop.openFor("group:" + root.group, root.gname(root.group), null) } }
-                        Pill { width: 200; label: "Расписание…"; onClicked: { planPop.close(); schedPop.openFor("group:" + root.group, root.gname(root.group), []) } }
-                        Pill { width: 200; label: "Текст…"; onClicked: { planPop.close(); allText.forceActiveFocus() } }
-                    }
-                }
+                Pill { visible: root.gkind === "big"; label: "План…"
+                       onClicked: root.startPlan("tables", "group:" + root.group, root.gname(root.group), null, []) }
                 Pill { visible: root.gkind !== "big"; label: "LIMIT"; active: root.groupShown === "logo"
                        onClicked: root.guard(root.group, "logo", "") }
                 Pill { visible: root.gkind !== "big"; label: "Пусто"; active: root.groupShown === "blank"
@@ -1043,24 +1085,8 @@ Rectangle {
                                     Pill { label: "Отсчёт…"; active: card.s.override === "countdown"; onClicked: cdPop.openFor(card.s.addr, card.s.name) }
                                     Pill { label: "LIMIT"; active: card.s.override === "logo"; onClicked: control.show(card.s.addr, "logo", "") }
                                     Pill { label: "Пусто"; active: card.s.override === "blank"; onClicked: control.show(card.s.addr, "blank", "") }
-                                    Pill { id: moreBtn; visible: card.s.layout === "big"; label: "Ещё ▾"; onClicked: morePop.open() }
-                                }
-                                Popup {
-                                    id: morePop
-                                    parent: moreBtn; y: moreBtn.height + 4
-                                    margins: 8                       // не за край окна: внизу — откроется вверх
-                                    padding: 8
-                                    background: Rectangle { radius: 12; color: "#24282C"; border.color: root.line }
-                                    Column {
-                                        spacing: 6
-                                        Pill { width: 200; label: "Таблицы…"; onClicked: { morePop.close(); progPop.openTables(card.s.addr, card.s.name) } }
-                                        // «Представление…» — позже (реализация остаётся в коде)
-                                        Pill { width: 200
-                                               label: "Программа" + ((card.s.program && card.s.program.queue.length) ? " · " + card.s.program.queue.length : "") + "…"
-                                               onClicked: { morePop.close(); progPop.openFor(card.s.addr, card.s.name, card.s.program) } }
-                                        Pill { width: 200; label: "Расписание" + ((card.s.schedule || []).length ? " · " + card.s.schedule.length : "") + "…"
-                                               onClicked: { morePop.close(); schedPop.openFor(card.s.addr, card.s.name, card.s.schedule) } }
-                                    }
+                                    Pill { visible: card.s.size === "big"; label: "План…"
+                                           onClicked: root.startPlan("tables", card.s.addr, card.s.name, card.s.program, card.s.schedule) }
                                 }
                                 // что сейчас особого: представление, «показано сейчас», пауза
                                 Flow {

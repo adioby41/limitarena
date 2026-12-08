@@ -35,6 +35,7 @@ Item {
         flag: view.flag || ""
         flagLabel: view.flagLabel || ""
         attempt: (!w.vertical && view.attempt) ? String(view.attempt) : ""
+        keepBadge: true                                  // фамилия всегда с одного места, даже без места
     }
 
     // ---------- главная строка ----------
@@ -83,19 +84,28 @@ Item {
             // высота + кружки + таймер в одну строку; «1:30», «4:58» шире — тогда обе цифры чуть меньше
             TextMetrics { id: mH; font.family: theme.font; font.pixelSize: 78 * u; text: view.height || "0.00" }
             TextMetrics { id: mT; font.family: theme.font; font.pixelSize: 78 * u; text: "0:00" }   // всегда по самому широкому
-            readonly property real room: width - (64 + 2 * 12) * u
+            readonly property real room: width - (96 + 2 * 12) * u
             readonly property real fs: 82 * u * Math.min(1, room / Math.max(1, (mH.advanceWidth + mT.advanceWidth) * 82 / 78 * 1.02))
             Text { id: hgt; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                    text: view.height || ""; color: theme.text; font.family: theme.font; font.pixelSize: vt.fs }
-            Dots {
-                anchors.left: hgt.right; anchors.leftMargin: 12 * u; anchors.verticalCenter: parent.verticalCenter
-                theme: w.theme; s: 18 * u
-                marks: view.marks || ""
-                current: w.isResult ? -1 : (view.marks || "").length
-            }
-            // таймер — коробка постоянной ширины, прижата вправо: кружки не двигаются
+            // попытки — по центру полосы между высотой и таймером, равномерно на всю полосу
             Item {
-                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                id: band
+                anchors.left: hgt.right; anchors.right: tbox.left
+                anchors.leftMargin: 8 * u; anchors.rightMargin: 8 * u
+                height: parent.height
+                Dots {
+                    anchors.centerIn: parent
+                    theme: w.theme; s: 20 * u
+                    spacing: Math.max(6 * u, Math.min(24 * u, (band.width - 3 * s) / 2.6))
+                    marks: view.marks || ""
+                    current: w.isResult ? -1 : (view.marks || "").length
+                }
+            }
+            // таймер — коробка постоянной ширины, чуть отступив от правого края: кружки не двигаются
+            Item {
+                id: tbox
+                anchors.right: parent.right; anchors.rightMargin: 6 * u; anchors.verticalCenter: parent.verticalCenter
                 width: tmW.advanceWidth + 4 * u; height: parent.height
                 TextMetrics { id: tmW; font.family: theme.font; font.pixelSize: vt.fs; text: "0:00" }
                 Text { visible: w.isTimer; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
