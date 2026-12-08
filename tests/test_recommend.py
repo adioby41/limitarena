@@ -21,7 +21,7 @@ def test_sector_recording_gives_height_and_attempt_recs(tmp_path):
             m.apply({"type": "delta", "items": items}, now=t)
             got += scan("ws://x:8101", "Сектор 1", m, seen)
     texts = [r["text"] for r in got]
-    assert any("закончилась высота 1.00" in x for x in texts)
+    assert not any("высота" in x or "1-я" in x or "2-я" in x for x in texts)   # только главное
     assert all(r["item"]["what"] == "field" and r["item"]["src"] == "ws://x:8101" for r in got)
     assert len(texts) == len(set(r["id"] for r in got))              # без повторов
 
@@ -36,15 +36,14 @@ def _field(n_ath, rounds):
     return m
 
 
-def test_attempt_rounds_and_final_eight():
+def test_only_after_third_attempt_and_end():
     seen = set()
-    r = scan("u", "С", _field(12, 1), seen)
-    assert [x["text"] for x in r] == ["Толкание ядра · Мужчины: закончилась 1-я попытка"]
+    assert scan("u", "С", _field(12, 1), seen) == []              # 1-я, 2-я — без рекомендаций
     r = scan("u", "С", _field(12, 3), seen)
-    assert "восьмёрка" in r[-1]["text"]
-    r = scan("u", "С", _field(12, 4), seen)                       # 4-я — только восемь лучших
-    assert len(r) == 1 and "4-я" in r[0]["text"]
-    assert scan("u", "С", _field(12, 4), seen) == []
+    assert len(r) == 1 and "восьмёрка" in r[0]["text"]
+    assert scan("u", "С", _field(12, 5), seen) == []
+    r = scan("u", "С", _field(12, 6), seen)
+    assert len(r) == 1 and "вид окончен" in r[0]["text"]
 
 
 def test_finish_all_heats_done():
@@ -53,7 +52,10 @@ def test_finish_all_heats_done():
     m.data = {"heats": [{"event_no": "5", "round": "1", "heat": str(h), "kind": k, "name": "Бег 400 м",
                          "official": 1, "lines": []} for h in (1, 2) for k in ("start", "results")]}
     whats = [x["item"]["what"] for x in scan("u", "Ф", m, set())]
-    assert whats.count("heat") == 2 and "summary" in whats and "final" not in whats
+    assert whats == ["summary"]                                   # по забегам — не надо, только итог вида
+    m.data["heats"] = [h for h in m.data["heats"] if h["heat"] == "1"]   # один забег (финал)
+    r = scan("u", "Ф", m, set())
+    assert [x["item"]["what"] for x in r] == ["heat"] and "вид окончен" in r[0]["text"]
 
 
 def test_newer_round_replaces_older_and_no_duplicates():
@@ -61,11 +63,11 @@ def test_newer_round_replaces_older_and_no_duplicates():
     core = ControlCore(discovery_port=0)
     core.collectors = lambda: [{"url": "ws://a:8101", "name": "Сектор 1"}, {"url": "ws://b:8101", "name": "Сектор 1"}]
     for url in ("ws://a:8101", "ws://b:8101"):                    # тот же Сборщик по двум адресам
-        core._recommend(url, _field(12, 1))
-    assert [r["text"] for r in core.recs] == ["Толкание ядра · Мужчины: закончилась 1-я попытка"]
-    core._recommend("ws://a:8101", _field(12, 2))
-    assert [r["text"] for r in core.recs] == ["Толкание ядра · Мужчины: закончилась 2-я попытка"]
-    core._recommend("ws://b:8101", _field(12, 2))
+        core._recommend(url, _field(12, 3))
+    assert [r["text"] for r in core.recs] == ["Толкание ядра · Мужчины: закончилась 3-я попытка — восьмёрка в финал"]
+    core._recommend("ws://a:8101", _field(12, 6))
+    assert [r["text"] for r in core.recs] == ["Толкание ядра · Мужчины: вид окончен — итоги"]
+    core._recommend("ws://b:8101", _field(12, 6))
     assert len(core.recs) == 1
 
 
@@ -79,8 +81,7 @@ def test_high_jump_all_out_across_heights_ends_event():
               "vertical": [{"event_no": "7", "round": "3", "bib": b, "seq": i, "height": h, "marks": mk}
                            for i, (b, h, mk) in enumerate(rows)]}
     texts = [r["text"] for r in scan("u", "С", m, set())]
-    assert "Прыжок в высоту · Мужчины: закончилась высота 1.80" in texts
-    assert "Прыжок в высоту · Мужчины: вид окончен — итоги" in texts
+    assert texts == ["Прыжок в высоту · Мужчины: вид окончен — итоги"]
     m.data["vertical"][2]["marks"] = "X"                                   # лидер ещё прыгает 1.80
     texts = [r["text"] for r in scan("u", "С", m, set())]
     assert not any("окончен" in t or "1.80" in t for t in texts)

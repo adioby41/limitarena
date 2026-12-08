@@ -682,6 +682,31 @@ Rectangle {
                 model: root.groups
                 Pill { label: modelData; active: root.group === modelData; onClicked: root.group = modelData }
             }
+            Pill { label: "+ Группа"; onClicked: { newGrp.text = ""; grpErr.text = ""; grpPop.open() } }
+            Pill { visible: root.group !== ""; label: "✕ убрать «" + root.group + "»"; danger: true
+                   onClicked: { control.removeGroup(root.group); root.group = "" } }
+        }
+        Popup {
+            id: grpPop
+            anchors.centerIn: Overlay.overlay
+            width: 420; modal: true; padding: 18
+            onOpened: newGrp.forceActiveFocus()
+            background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
+            ColumnLayout {
+                anchors.fill: parent; spacing: 10
+                Text { text: "НОВАЯ ГРУППА"; color: root.ecru; font.family: root.head; font.pixelSize: 18 }
+                Field { id: newGrp; Layout.fillWidth: true; placeholderText: "Например: Ядро, Финиш, Большие"
+                        onAccepted: grpAddBtn.clicked() }
+                Text { id: grpErr; color: root.red; font.pixelSize: 13; visible: text !== "" }
+                Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 12
+                       text: "Экран в группу — «⚙» на его карточке → Группа." }
+                RowLayout {
+                    Item { Layout.fillWidth: true }
+                    Pill { label: "Отмена"; onClicked: grpPop.close() }
+                    Pill { id: grpAddBtn; label: "Создать"; active: true
+                           onClicked: { grpErr.text = control.addGroup(newGrp.text); if (!grpErr.text) grpPop.close() } }
+                }
+            }
         }
 
         // ---------- команды на группу: кнопки переносятся, если не влезают ----------
@@ -752,61 +777,15 @@ Rectangle {
         ColumnLayout {
             Layout.fillWidth: true; Layout.fillHeight: true
             spacing: 12
-            // ---------- рекомендации — полосой сверху, экранам вся ширина ----------
-            Rectangle {
+            // размер карточек экранов
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.preferredHeight: root.recs.length ? 150 : 46
-                radius: 14; color: root.panel
-                ColumnLayout {
-                    anchors.fill: parent; anchors.margins: 10; spacing: 8
-                    RowLayout {
-                        spacing: 10
-                        Text { text: "РЕКОМЕНДАЦИИ"; color: root.ecru; font.family: root.head; font.pixelSize: 16 }
-                        Rectangle { visible: root.recs.length > 0; width: 26; height: 22; radius: 11; color: root.lime
-                                    Text { anchors.centerIn: parent; text: root.recs.length; color: "#16181A"; font.pixelSize: 12; font.weight: Font.Bold } }
-                        Text { visible: root.recs.length === 0; color: root.muted; font.pixelSize: 13
-                               text: "появятся, когда закончится попытка, высота или забег" }
-                        Item { Layout.fillWidth: true }
-                        Text { text: "Куда:"; color: root.muted; font.pixelSize: 13 }
-                        DarkCombo {
-                            Layout.preferredWidth: 200
-                            model: root.recTargets.map(function(t) { return t[0] })
-                            displayText: (root.recTargets.find(function(t) { return t[1] === root.recTargetEff }) || ["—"])[0]
-                            onActivated: function(i) { root.recTarget = root.recTargets[i][1] }
-                        }
-                        Rectangle { width: 1; height: 24; color: root.line }
-                        Text { text: "Размер экранов:"; color: root.muted; font.pixelSize: 13 }
-                        Pill { height: 30; width: 34; label: "−"; onClicked: root.setZoom(root.zoom - 0.1) }
-                        Text { text: Math.round(root.zoom * 100) + "%"; color: root.ecru; font.pixelSize: 13
-                               Layout.preferredWidth: 40; horizontalAlignment: Text.AlignHCenter }
-                        Pill { height: 30; width: 34; label: "+"; onClicked: root.setZoom(root.zoom + 0.1) }
-                    }
-                    ListView {
-                        visible: root.recs.length > 0
-                        Layout.fillWidth: true; Layout.fillHeight: true
-                        orientation: ListView.Horizontal
-                        clip: true; spacing: 8
-                        model: root.recs
-                        delegate: Rectangle {
-                            width: 340; height: ListView.view.height; radius: 10; color: "#16181A"
-                            border.color: index === 0 ? root.lime : root.line
-                            ColumnLayout {
-                                x: 10; y: 8; width: parent.width - 20; height: parent.height - 16; spacing: 4
-                                Text { text: modelData.time + "  ·  " + modelData.source; color: root.muted; font.pixelSize: 11
-                                       elide: Text.ElideRight; Layout.fillWidth: true }
-                                Text { text: modelData.text; color: root.ecru; font.pixelSize: 14; wrapMode: Text.WordWrap
-                                       Layout.fillWidth: true; Layout.fillHeight: true; elide: Text.ElideRight; maximumLineCount: 2 }
-                                RowLayout {
-                                    spacing: 6
-                                    Pill { height: 30; label: "Показать"; onClicked: control.recAction(modelData.id, "show", root.recTargetEff) }
-                                    Pill { height: 30; label: "В очередь"; onClicked: control.recAction(modelData.id, "queue", root.recTargetEff) }
-                                    Item { Layout.fillWidth: true }
-                                    Pill { height: 30; width: 40; label: "✕"; danger: true; onClicked: control.recAction(modelData.id, "dismiss", "") }
-                                }
-                            }
-                        }
-                    }
-                }
+                Item { Layout.fillWidth: true }
+                Text { text: "Размер экранов:"; color: root.muted; font.pixelSize: 13 }
+                Pill { height: 30; width: 34; label: "−"; onClicked: root.setZoom(root.zoom - 0.1) }
+                Text { text: Math.round(root.zoom * 100) + "%"; color: root.ecru; font.pixelSize: 13
+                       Layout.preferredWidth: 40; horizontalAlignment: Text.AlignHCenter }
+                Pill { height: 30; width: 34; label: "+"; onClicked: root.setZoom(root.zoom + 0.1) }
             }
             // ---------- экраны ----------
             ScrollView {
@@ -901,15 +880,17 @@ Rectangle {
                                     RowLayout {
                                         Layout.fillWidth: true
                                         Text { text: "Группа:"; color: root.muted; font.pixelSize: 13 }
-                                        Field {
+                                        ComboBox {
                                             id: grp
-                                            Layout.preferredWidth: 130
-                                            placeholderText: "без группы"
-                                            // экран обновляется каждую секунду: пока поле в фокусе, не перетирать набранное
-                                            Binding on text { value: card.s.group || ""; when: !grp.activeFocus
-                                                              restoreMode: Binding.RestoreNone }
-                                            onAccepted: { control.setGroup(card.s.addr, text); focus = false }
-                                            onEditingFinished: if (text !== (card.s.group || "")) control.setGroup(card.s.addr, text)
+                                            Layout.preferredWidth: 140
+                                            readonly property var opts: [""].concat(root.groups)
+                                            model: opts.map(function(g) { return g || "без группы" })
+                                            currentIndex: Math.max(0, opts.indexOf(card.s.group || ""))
+                                            onActivated: function(i) { control.setGroup(card.s.addr, opts[i]) }
+                                            background: Rectangle { radius: 10; color: "#16181A"; border.color: root.line }
+                                            contentItem: Text { leftPadding: 12; text: grp.displayText; color: root.ecru
+                                                                font.pixelSize: 13; verticalAlignment: Text.AlignVCenter
+                                                                elide: Text.ElideRight }
                                         }
                                         Text { text: "Сборщик:"; color: root.muted; font.pixelSize: 13 }
                                         ComboBox {
@@ -1109,6 +1090,57 @@ Rectangle {
             }
 
         }
+    }
+
+    // ---------- рекомендации: всплывают сверху и висят, пока не нажмут ----------
+    Column {
+        id: recPop
+        objectName: "recPop"
+        property bool folded: false                        // «Свернуть» — висит одной строкой
+        visible: root.recs.length > 0
+        z: 900
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 70
+        width: Math.min(620, root.width - 40)
+        spacing: 8
+        Rectangle {
+            width: parent.width; height: 40; radius: 12; color: "#24282C"; border.color: root.lime
+            RowLayout {
+                anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 8; spacing: 10
+                Text { text: "РЕКОМЕНДАЦИИ · " + root.recs.length; color: root.lime; font.family: root.head; font.pixelSize: 15 }
+                Item { Layout.fillWidth: true }
+                Text { text: "Куда:"; color: root.muted; font.pixelSize: 13 }
+                DarkCombo {
+                    Layout.preferredWidth: 220
+                    model: root.recTargets.map(function(t) { return t[0] })
+                    displayText: (root.recTargets.find(function(t) { return t[1] === root.recTargetEff }) || ["—"])[0]
+                    onActivated: function(i) { root.recTarget = root.recTargets[i][1] }
+                }
+                Pill { height: 28; label: recPop.folded ? "Развернуть ▾" : "Свернуть ▴"; onClicked: recPop.folded = !recPop.folded }
+            }
+        }
+        Repeater {
+            model: recPop.folded ? [] : root.recs.slice(0, 3)  // не больше трёх сразу, новые сверху
+            Rectangle {
+                width: recPop.width; height: rc.implicitHeight + 22; radius: 12
+                color: "#24282C"; border.color: index === 0 ? root.lime : root.line
+                ColumnLayout {
+                    id: rc
+                    x: 14; y: 11; width: parent.width - 28; spacing: 6
+                    Text { text: modelData.time + "  ·  " + modelData.source; color: root.muted; font.pixelSize: 12 }
+                    Text { text: modelData.text; color: root.ecru; font.pixelSize: 17; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    RowLayout {
+                        spacing: 8
+                        Pill { label: "Показать"; active: true; onClicked: control.recAction(modelData.id, "show", root.recTargetEff) }
+                        Pill { label: "В очередь"; onClicked: control.recAction(modelData.id, "queue", root.recTargetEff) }
+                        Item { Layout.fillWidth: true }
+                        Pill { label: "Скрыть"; danger: true; onClicked: control.recAction(modelData.id, "dismiss", "") }
+                    }
+                }
+            }
+        }
+        Text { visible: !recPop.folded && root.recs.length > 3; text: "и ещё " + (root.recs.length - 3) + "…"; color: root.muted
+               font.pixelSize: 12; anchors.horizontalCenter: parent.horizontalCenter }
     }
 
     // ---------- ключ: без действующего Контроллер не работает ----------

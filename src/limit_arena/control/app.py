@@ -79,7 +79,41 @@ class ControlBridge(QObject):
         return self._collectors
 
     def get_groups(self):
-        return self.core.groups()
+        """Группы: созданные кнопкой «+ Группа» и те, что уже стоят у экранов (без повторов по регистру)."""
+        out, low = [], set()
+        for g in self._saved_groups() + self.core.groups():
+            if g and g.lower() not in low:
+                low.add(g.lower())
+                out.append(g)
+        return out
+
+    def _saved_groups(self) -> list:
+        from PySide6.QtCore import QSettings
+        v = QSettings("LIMIT", "Controller").value("groups", [])
+        return [str(x) for x in (v if isinstance(v, list) else [v] if v else [])]
+
+    @Slot(str, result=str)
+    def addGroup(self, name: str) -> str:
+        """Новая группа (только сверху, у «ГРУППА»). "" — создана, иначе почему нет."""
+        from PySide6.QtCore import QSettings
+        name = " ".join(name.split())
+        if not name:
+            return "Введите название"
+        if name.lower() in {g.lower() for g in self.get_groups()}:
+            return "Такая группа уже есть"
+        QSettings("LIMIT", "Controller").setValue("groups", self._saved_groups() + [name])
+        self.changed.emit()
+        return ""
+
+    @Slot(str)
+    def removeGroup(self, name: str) -> None:
+        """Убрать группу: из списка и с экранов, где она стоит."""
+        from PySide6.QtCore import QSettings
+        QSettings("LIMIT", "Controller").setValue("groups", [g for g in self._saved_groups() if g != name])
+        for a, st in list(self.core.screens.items()):
+            if st.get("group") == name:
+                self.setGroup(a, "")
+        self.changed.emit()
 
     def get_media(self):
         return self._media

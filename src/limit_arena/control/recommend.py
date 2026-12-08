@@ -1,9 +1,9 @@
 """Рекомендации оператору: что сейчас уместно показать на табло.
 
-Контроллер сам читает данные Сборщиков и замечает моменты:
-  сектор, длина/метания — закончился круг попыток (все, кто прыгает в этом круге, сделали K-ю попытку);
-  сектор, высота/шест  — закончилась высота (кто-то уже прыгает следующую);
-  фотофиниш            — пришли результаты забега; прошли все забеги круга (общая таблица, состав финала).
+Контроллер сам читает данные Сборщиков и замечает только главные моменты:
+  сектор, длина/метания — закончилась 3-я попытка и вид окончен;
+  сектор, высота/шест  — вид окончен (все выбыли);
+  фотофиниш            — прошли все забеги вида (общая таблица); один забег (финал) — его результаты.
 Каждая рекомендация несёт готовый пункт программы экрана (program.py) — «Показать», «В очередь» или скрыть.
 Чистая функция: scan(url, имя, модель, уже_было) -> новые рекомендации.
 """
@@ -38,18 +38,12 @@ def scan(url: str, name: str, m: ScreenModel, seen: set) -> list[dict]:
             if e.get("subtype") == "jump_v":
                 rows = [v for v in d.get("vertical", []) if str(v["event_no"]) == ev and str(v["round"]) == rnd]
                 hts = sorted({v["height"] for v in rows}, key=lambda x: _float(x) or 0)
-                for h in hts[:-1]:                             # есть следующая высота — эта закончена
-                    rec(f"{ev}|{rnd}|h{h}", f"{title}: закончилась высота {h}",
-                        {**base, "title": f"{title} · после высоты {h}"}, group=f"{ev}|{rnd}|field")
                 # все выбыли — вид окончен. Выбыл = три неудачи подряд по всем высотам
                 # (пропуск «-» не сбрасывает: «XX-» на 1.55 и «X» на 1.60 — выбыл)
                 seqs: dict = {}
                 for v in sorted(rows, key=lambda v: _float(v["height"]) or 0):
                     seqs[v["bib"]] = seqs.get(v["bib"], "") + (v["marks"] or "").upper().replace("-", "")
-                if seqs and all(x.endswith("XXX") or x.endswith("R") for x in seqs.values()):
-                    if hts:
-                        rec(f"{ev}|{rnd}|h{hts[-1]}", f"{title}: закончилась высота {hts[-1]}",
-                            {**base, "title": f"{title} · после высоты {hts[-1]}"}, group=f"{ev}|{rnd}|field")
+                if seqs and hts and all(x.endswith("XXX") or x.endswith("R") for x in seqs.values()):
                     rec(f"{ev}|{rnd}|end", f"{title}: вид окончен — итоги", {**base, "title": f"{title} · итоги"},
                         group=f"{ev}|{rnd}|field")
             else:
@@ -58,7 +52,7 @@ def scan(url: str, name: str, m: ScreenModel, seen: set) -> list[dict]:
                 n = len(started)
                 if not n:
                     continue
-                for k in range(1, 7):
+                for k in (3, 6):                               # только после 3-й попытки и в конце вида
                     need = n if k <= 3 else min(8, n)
                     have = {str(a["bib"]) for a in att if int(a["attempt"]) == k}
                     if len(have) >= need:
@@ -74,10 +68,7 @@ def scan(url: str, name: str, m: ScreenModel, seen: set) -> list[dict]:
             r = rounds.setdefault(k, {"start": set(), "results": set(), "name": h["name"]})
             r[h["kind"] if h["kind"] in ("start", "results") else "start"].add(str(h["heat"]))
             if h["kind"] == "results" and h.get("official"):
-                title = event_title(h["name"])
-                rec(f"{k[0]}|{k[1]}|{h['heat']}", f"{title}: результаты, забег {h['heat']}",
-                    {"what": "heat", "event_no": k[0], "round": k[1], "heat": str(h["heat"]),
-                     "title": f"{title} · забег {h['heat']}"})
+                r.setdefault("official", {})[str(h["heat"])] = h
         for (ev, rnd), r in rounds.items():
             if ev in ("0", "000"):
                 continue
@@ -86,5 +77,9 @@ def scan(url: str, name: str, m: ScreenModel, seen: set) -> list[dict]:
             if len(heats) > 1 and heats <= r["results"]:
                 rec(f"{ev}|{rnd}|all", f"{title}: прошли все забеги ({len(heats)}) — общая таблица",
                     {"what": "summary", "event_no": ev, "round": rnd, "title": f"{title} · общая таблица"})
+            elif len(heats) == 1 and r.get("official"):         # один забег (финал) — вид окончен
+                (heat,) = heats
+                rec(f"{ev}|{rnd}|{heat}", f"{title}: вид окончен — результаты",
+                    {"what": "heat", "event_no": ev, "round": rnd, "heat": heat, "title": f"{title} · результаты"})
 
     return out
