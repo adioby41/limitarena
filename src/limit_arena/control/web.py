@@ -26,6 +26,21 @@ FONT = HERE.parent / "screen" / "assets" / "fonts" / "Oswald-Bold.ttf"
 WIDGETS = ("live", "winner", "top3", "logo", "blank", "text")
 
 
+def countdown_at(when: str) -> float:
+    """«5» — через 5 минут, «14:30» — к этому времени (если прошло — завтра). Метка времени."""
+    import datetime as _dt
+    import time as _t
+    w = when.strip().replace(".", ":")
+    if ":" in w:
+        hh, mm = (int(x) for x in w.split(":")[:2])
+        now = _dt.datetime.now()
+        at = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if at < now - _dt.timedelta(minutes=1):
+            at += _dt.timedelta(days=1)
+        return at.timestamp()
+    return _t.time() + float(w.replace(",", ".")) * 60
+
+
 def local_ip() -> str:
     """IP этого компьютера в локальной сети (пакеты никуда не уходят)."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -173,9 +188,10 @@ class WebRemote:
                     "group": s.get("group", ""), "override": s.get("override", ""),
                     "now": describe(s.get("view") or {}),
                     "queue": len(((s.get("program") or {}).get("queue")) or []),
-                    "qinfo": s.get("queue_info") or {}, "layout": s.get("layout", ""),
+                    "qinfo": s.get("queue_info") or {}, "layout": s.get("layout", ""), "size": c.size_of(s),
                     "intro": ((s.get("program") or {}).get("pin") or {}).get("what") == "intro"} for s in c.snapshot()]
-        return {"profile": c.profile, "groups": c.groups(), "screens": screens,
+        media = c.media_files()
+        return {"profile": c.profile, "groups": c.groups(), "screens": screens, "media": media,
                 "recs": [{"id": r["id"], "text": r["text"], "source": r.get("source", "")} for r in c.recs[:20]]}
 
     def _targets(self, t: str, skip_busy: bool = False) -> list[str]:
@@ -193,7 +209,8 @@ class WebRemote:
         if self.core.locked:
             return {"ok": False, "error": "Нет ключа"}
         t = str(msg.get("t", "group:"))
-        group_cmd = t.startswith("group:") and msg.get("a") in ("show", "logos") and msg.get("w") != "live"
+        group_cmd = (t.startswith("group:") and msg.get("a") in ("show", "logos", "media", "countdown")
+                     and msg.get("w") != "live")
         if group_cmd and not msg.get("force") and not msg.get("skip"):
             busy = self.core.busy(t[6:])
             if busy:
@@ -213,6 +230,16 @@ class WebRemote:
                 if imgs:
                     c.show_item(addr, {"what": "slider", "items": imgs, "sec": 6})
             return bool(imgs)
+        if a == "media" and str(msg.get("name") or "") in c.media_files():
+            c.media_together(tg, str(msg["name"]))
+            return True
+        if a == "countdown":
+            try:
+                at = countdown_at(str(msg.get("when") or "5"))
+            except ValueError:
+                return False
+            c.countdown(tg, str(msg.get("title") or "")[:120], at)
+            return True
         if a == "intro" and msg.get("step") in ("next", "prev", "list", "first"):
             for addr in tg:
                 c.intro_step(addr, msg["step"])

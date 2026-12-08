@@ -361,19 +361,9 @@ class ControlBridge(QObject):
     @Slot(str, str, str, result=str)
     def countdown(self, target: str, title: str, when: str) -> str:
         """Отсчёт до начала вида: when — минуты («5») или время старта («14:30»). "" — запущен."""
-        import datetime as _dt
-        import time as _t
-        w = when.strip().replace(".", ":")
+        from .web import countdown_at
         try:
-            if ":" in w:
-                hh, mm = (int(x) for x in w.split(":")[:2])
-                now = _dt.datetime.now()
-                at = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
-                if at < now - _dt.timedelta(minutes=1):
-                    at += _dt.timedelta(days=1)
-                at_ts = at.timestamp()
-            else:
-                at_ts = _t.time() + float(w.replace(",", ".")) * 60
+            at_ts = countdown_at(when)
         except ValueError:
             return "Минуты (5) или время старта (14:30)"
         self.core.countdown(self._targets(target), title.strip(), at_ts)

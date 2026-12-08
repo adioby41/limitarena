@@ -16,7 +16,7 @@
   .top { display:flex; align-items:center; gap:10px; }
   .top .ev { color: var(--muted); font-size: 13px; margin-left:auto; text-align:right; }
   .dot { width:9px; height:9px; border-radius:50%; background:var(--lime); display:inline-block; }
-  .chips { display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; padding-bottom:4px; }
   .chip, button { border:1px solid var(--line); background:#24282C; color:var(--ecru); border-radius:999px;
                   padding:10px 16px; font:600 15px/1 inherit; white-space:nowrap; cursor:pointer; }
   .chip.on, button.on { background:var(--lime); border-color:var(--lime); color:#16181A; }
@@ -106,19 +106,27 @@
   </div>
 
   <h2>ПОКАЗАТЬ</h2>
-  <div class="grid">
-    <button onclick="show('live')">Live</button>
-    <button onclick="show('winner')">Победитель</button>
-    <button onclick="show('top3')">Топ-3</button>
-    <button onclick="show('logo')">Логотип</button>
-    <button onclick="cmd({a:'logos'})">Логотипы</button>
-    <button onclick="show('blank')">Пусто</button>
+  <div class="grid" id="btns"></div>
+  <div id="mediaBox" hidden>
+    <h2>МЕДИА</h2>
+    <div class="chips" id="mediaList"></div>
   </div>
-  <div class="row" style="margin-top:8px">
-    <input id="txt" placeholder="Текст на экран" enterkeyhint="send" onkeydown="if(event.key==='Enter')sendText()">
-    <button onclick="sendText()">Текст</button>
+  <div id="textBox" hidden>
+    <div class="row" style="margin-top:8px">
+      <input id="txt" placeholder="Текст на экран" enterkeyhint="send" onkeydown="if(event.key==='Enter')sendText()">
+      <button class="on" onclick="sendText()">Показать</button>
+    </div>
   </div>
-
+  <div id="cdBox" hidden>
+    <h2>ОТСЧЁТ ДО НАЧАЛА</h2>
+    <input id="cdTitle" placeholder="Вид, например «Бег 100 м · Женщины»" style="width:100%;margin-bottom:8px">
+    <div class="chips">
+    <div class="grid" id="cdMins" style="grid-template-columns:repeat(6,1fr);width:100%"></div>
+    <div class="row" style="margin-top:8px">
+      <input id="cdWhen" placeholder="мин или 14:30" inputmode="text" style="flex:1">
+      <button class="on" onclick="sendCd()">Запустить</button>
+    </div>
+  </div>
   <h2 id="recsH">РЕКОМЕНДАЦИИ</h2>
   <div id="recs"></div>
 
@@ -168,7 +176,9 @@ function cmd(o) {
 function again(extra) { $("warn").hidden = true; if (pending) cmd(Object.assign(pending, extra)); pending = null; }
 function show(w) { cmd({a:"show", w}); }
 function sendText() { const t = $("txt").value.trim(); if (t) { cmd({a:"show", w:"text", text:t}); } }
-function setTarget(t) { target = t; render(); }
+function setTarget(t) { target = t; ["mediaBox", "textBox", "cdBox"].forEach(id => $(id).hidden = true); render(); }
+function toggle(id) { ["mediaBox", "textBox", "cdBox"].forEach(x => { if (x !== id) $(x).hidden = true; }); $(id).hidden = !$(id).hidden; }
+function sendCd() { cmd({a:"countdown", title: $("cdTitle").value.trim(), when: $("cdWhen").value.trim() || "5"}); $("cdBox").hidden = true; }
 
 function render() {
   if (!st) return;
@@ -181,7 +191,11 @@ function render() {
   }
   $("keyBox").hidden = true; $("app").hidden = false;
   $("ev").innerHTML = st.profile ? esc(st.profile) : "По дням";
-  const all = [["group:", "Все экраны"]].concat(st.groups.map(g => ["group:" + g, g]))
+  const inG = (s, g) => g === "" || (g === "@big" || g === "@small" ? "@" + s.size === g : s.group === g);
+  const cnt = g => st.screens.filter(s => s.online && inG(s, g)).length;
+  const all = [["group:", "Все экраны"], ["group:@big", "Большой экран"], ["group:@small", "Маленький экран"]]
+            .concat(st.groups.map(g => ["group:" + g, g]))
+            .map(t => [t[0], t[1] + " (" + cnt(t[0].slice(6)) + ")"])
             .concat(st.screens.map(s => [s.addr, s.name]));
   if (!all.some(t => t[0] === target)) target = "group:";
   const tg = all.filter(t => t[0].startsWith("group:"));
@@ -195,7 +209,22 @@ function render() {
      <button class="x" style="margin-left:auto" onclick='rec(${JSON.stringify(r.id)},"dismiss")'>✕</button></div></div>`).join("");
   const t = Date.now();
   // картинку экрана не перерисовывать заново каждую секунду — только адрес; нет снимка — блока нет
-  $("tiles").innerHTML = st.screens.map(s => {
+  // экраны выбранной группы; выбран экран — экраны его группы остаются видны
+  const grp = target.startsWith("group:") ? target.slice(6) : null;
+  const shownScreens = grp === null ? st.screens : st.screens.filter(s => inG(s, grp));
+  // набор кнопок — как в Контроллере: все экраны / большой / маленький
+  const one0 = st.screens.find(s => s.addr === target);
+  const kind = one0 ? one0.size : (grp === "" ? "all" : (grp === "@big" ? "big" : "small"));
+  const B = {live: ["Live", "show('live')"], winner: ["Победитель", "show('winner')"], top3: ["Топ-3", "show('top3')"],
+             slider: ["Слайдер", "cmd({a:'logos'})"], media: ["Медиа", "toggle('mediaBox')"], text: ["Текст", "toggle('textBox')"],
+             cd: ["Отсчёт", "toggle('cdBox')"], logo: ["LIMIT", "show('logo')"], blank: ["Пусто", "show('blank')"]};
+  const set = {all: ["live", "logo", "blank", "text"], big: ["live", "media", "slider", "text", "cd", "winner", "top3", "logo", "blank"],
+               small: ["live", "winner", "top3", "slider", "media", "text", "cd", "logo", "blank"]}[kind];
+  $("btns").innerHTML = set.map(k => `<button onclick="${B[k][1]}">${B[k][0]}</button>`).join("");
+  $("mediaList").innerHTML = (st.media || []).map(n => `<button class="chip" onclick='cmd({a:"media", name:${JSON.stringify(n)}})'>${esc(n)}</button>`).join("")
+    || `<p class="hint">Файлов нет — добавьте в Контроллере («Медиа»).</p>`;
+  $("cdMins").innerHTML = ["1", "2", "3", "5", "10", "15"].map(m => `<button onclick="$('cdWhen').value='${m}'">${m}</button>`).join("");
+  $("tiles").innerHTML = shownScreens.map(s => {
     const q = s.qinfo || {};
     return `<div class="tile ${s.addr === target ? "on" : ""} ${s.online ? "" : "off"}" onclick='setTarget(${JSON.stringify(s.addr)})'>
      ${s.online ? `<img src="/api/shot?k=${encodeURIComponent(code)}&a=${encodeURIComponent(s.addr)}&t=${t}" onerror="this.style.display='none'">` : ""}
