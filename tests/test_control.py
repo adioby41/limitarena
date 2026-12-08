@@ -173,3 +173,27 @@ def test_second_screen_on_same_pc_takes_next_port():
     busy = s.getsockname()[1]
     assert free_port(busy) != busy
     s.close()
+
+
+def test_collector_address_prefers_real_lan_over_virtual_adapter():
+    lst = discovery.Listener(0)
+    base = {"role": "collector", "id": "n:8101", "name": "Сектор 1", "port": 8101, "host": "LAPTOP"}
+    lst._on({**base, "ip": "172.19.0.1"})          # WSL / Hyper-V — первым
+    lst._on({**base, "ip": "192.168.0.111"})
+    lst._on({**base, "ip": "172.19.0.1"})
+    assert lst.alive("collector")[0]["ip"] == "192.168.0.111"
+
+
+def test_screen_switched_from_virtual_to_lan_collector_address():
+    from limit_arena.control.core import ControlCore
+    core = ControlCore(discovery_port=0)
+    sent = []
+    core.send = lambda addr, msg: sent.append((addr, msg))
+    base = {"role": "collector", "id": "n:8101", "name": "Сектор 1", "port": 8101, "host": "LAPTOP"}
+    core.listener._on({**base, "ip": "172.19.0.1"})
+    core.listener._on({**base, "ip": "192.168.0.111"})
+    core.screens["192.168.0.109:8094"] = {"addr": "192.168.0.109:8094", "online": True, "connected": False,
+                                          "collector": "ws://172.19.0.1:8101"}
+    core._repair_collectors()
+    core._repair_collectors()                              # второй раз не дёргает (раз в 30 с)
+    assert sent == [("192.168.0.109:8094", {"cmd": "collector", "url": "ws://192.168.0.111:8101"})]

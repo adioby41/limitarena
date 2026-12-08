@@ -96,6 +96,23 @@ async def announce_forever(info_fn, port: int = DISCOVERY_PORT, targets=("255.25
             s.close()
 
 
+def ip_rank(ip: str) -> int:
+    """Чем меньше, тем лучше адрес для других компьютеров сети."""
+    try:
+        a, b = (int(x) for x in ip.split(".")[:2])
+    except ValueError:
+        return 9
+    if a == 192 and b == 168 or a == 10:
+        return 0
+    if a == 172 and 16 <= b <= 31:
+        return 2                      # часто виртуальный адаптер (WSL, Hyper-V, Docker)
+    if a == 127:
+        return 5
+    if a == 169 and b == 254:
+        return 4
+    return 1
+
+
 class _Proto(asyncio.DatagramProtocol):
     def __init__(self, cb) -> None:
         self.cb = cb
@@ -123,7 +140,10 @@ class Listener:
         old = self.nodes.get(key)
         ips = set(old.get("ips", [])) if old else set()
         ips.add(msg["ip"])
-        if old and old["ip"] != msg["ip"] and now - old.get("ip_seen", 0) <= STALE_SEC:
+        # держим лучший адрес: настоящая сеть (192.168.x, 10.x) лучше виртуальных адаптеров
+        # WSL/Hyper-V (172.16–31.x) — до них другие компьютеры не достучатся
+        if old and old["ip"] != msg["ip"] and now - old.get("ip_seen", 0) <= STALE_SEC \
+                and ip_rank(old["ip"]) <= ip_rank(msg["ip"]):
             msg["ip"] = old["ip"]
             msg["ip_seen"] = old["ip_seen"]
         else:

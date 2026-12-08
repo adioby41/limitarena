@@ -413,7 +413,32 @@ class ControlCore:
             out.setdefault(addr, {"ip": addr.rsplit(":", 1)[0], "port": int(addr.rsplit(":", 1)[1])})
         return out
 
+    def _repair_collectors(self) -> None:
+        """Экран не достучался до Сборщика по виртуальному адресу (WSL/Hyper-V 172.x), а этот же
+        Сборщик слышен и по настоящей сети — переключить экран на рабочий адрес (раз в 30 с)."""
+        now = time.time()
+        nodes = self.listener.alive("collector") if self.listener else []
+        for addr, st in list(self.screens.items()):
+            if not st.get("online") or st.get("connected") or now - st.get("_col_fix", 0) < 30:
+                continue
+            url = str(st.get("collector") or "")
+            try:
+                host, port = url.split("//", 1)[1].rsplit(":", 1)
+                port = int(port)
+            except (IndexError, ValueError):
+                continue
+            if host in ("127.0.0.1", "localhost"):
+                continue
+            for m in nodes:
+                if m.get("port") == port and host in m.get("ips", []) and m["ip"] != host:
+                    st["_col_fix"] = now
+                    good = f"ws://{m['ip']}:{port}"
+                    log.info("screen %s: collector %s -> %s", addr, url, good)
+                    self.send(addr, {"cmd": "collector", "url": good})
+                    break
+
     def _sync_connections(self) -> None:
+        self._repair_collectors()
         for addr, info in self._wanted().items():
             st = self.screens.setdefault(addr, {"addr": addr, "online": False, "name": info.get("name") or addr})
             for k in ("id", "name", "mode"):
