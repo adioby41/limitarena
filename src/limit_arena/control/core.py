@@ -60,6 +60,7 @@ class ControlCore:
         self.scanned_collectors: dict[str, dict] = {}
         self.sizes: dict[str, str] = {}          # тип экрана (big/small), заданный в Контроллере
         self.show_flags: bool | None = None      # флаги команд — настройка соревнования для всех экранов
+        self.portal_key = ""                     # ключ портала БФЛА — один на соревнование, раздаётся Сборщикам
         self.licence_code = ""                   # действующий ключ Контроллера — раздаётся экранам и Сборщикам
         self.locked = False                      # нет ключа: команды экранам не уходят (ставит окно Контроллера)
         self._thread: threading.Thread | None = None
@@ -260,6 +261,8 @@ class ControlCore:
                 async with websockets.connect(url, open_timeout=3, max_size=8 * 1024 * 1024) as ws:
                     m.connected = True
                     self._col_ws[url] = ws
+                    if self.portal_key:                  # ключ портала — всем Сборщикам
+                        await ws.send(json.dumps({"type": "portal_key", "key": self.portal_key}))
                     async for raw in ws:
                         try:
                             msg = json.loads(raw)
@@ -550,6 +553,15 @@ class ControlCore:
             if addr not in self._tasks or self._tasks[addr].done():
                 self._tasks[addr] = asyncio.ensure_future(self._screen_loop(addr))
 
+    def set_portal_key(self, key: str) -> None:
+        """Новый ключ портала: сразу всем подключённым Сборщикам (и каждому новому при подключении)."""
+        self.portal_key = key.strip()
+        if self.loop is None or not self.portal_key:
+            return
+        msg = json.dumps({"type": "portal_key", "key": self.portal_key})
+        for ws in list(self._col_ws.values()):
+            asyncio.run_coroutine_threadsafe(ws.send(msg), self.loop)
+
     def collectors(self) -> list[dict]:
         """Сборщики в сети. Один и тот же (имя + порт), услышанный по двум адресам или со старым
         номером после обновления, — один раз: берётся тот, что объявлялся последним."""
@@ -559,7 +571,7 @@ class ControlCore:
             if k not in best or m.get("seen", 0) > best[k].get("seen", 0) + 3:
                 best[k] = m
         out = [{"name": m.get("name", ""), "kind": m.get("kind", ""), "url": f"ws://{m['ip']}:{m['port']}",
-                "screens": m.get("screens", 0)} for m in sorted(best.values(), key=lambda m: str(m.get("name", "")))]
+                "screens": m.get("screens", 0), "portal": m.get("portal") or {}} for m in sorted(best.values(), key=lambda m: str(m.get("name", "")))]
         for url, m in getattr(self, "scanned_collectors", {}).items():      # найденные перебором
             if (m["name"], m["port"]) not in best and url not in {c["url"] for c in out}:
                 out.append({"name": m["name"], "kind": m["kind"], "url": url, "screens": 0})

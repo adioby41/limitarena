@@ -272,6 +272,11 @@ class Collector:
                         self.store.close()
                         import os
                         asyncio.get_running_loop().call_later(0.2, os._exit, 0)
+                elif msg.get("type") == "portal_key":       # Контроллер раздаёт ключ портала соревнования
+                    k = str(msg.get("key") or "").strip()
+                    if self.portal is not None and k and k != self.portal.key and len(k) < 200:
+                        self.portal.set_key(k)
+                        log.info("портал: ключ получен от Контроллера")
                 elif msg.get("type") == "rename":            # Контроллер: своё название («Длина», «Ядро»…)
                     self.rename(str(msg.get("name") or ""))
                 elif msg.get("type") == "profile":           # команда Контроллера: другое мероприятие
@@ -431,7 +436,9 @@ class Collector:
             tasks.append(announce_forever(lambda: {
                 "role": "collector", "id": f"{self._install_id()}:{self.cfg.ws_port}", "name": self.cfg.node,
                 "kind": self.cfg.kind, "port": self.cfg.ws_port, "screens": len(self.clients),
-                "profile": self.profile, "version": _ver()}))
+                "profile": self.profile, "version": _ver(),
+                "portal": ({k: v for k, v in self.portal.status().items() if k in ("state", "text", "level", "queue")}
+                           if self.portal is not None else {})}))
         if replay:
             tasks.append(self.replay(replay, speed, loop))
         elif demo and self.cfg.kind != "reaction":

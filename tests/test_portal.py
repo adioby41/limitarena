@@ -178,3 +178,29 @@ def test_field_without_sector_sends_nothing(tmp_path):
     assert col.feed("reaction", b"RIF;1;0.143") == []
     assert col.portal.outbox.count() == 1
     col.store.close()
+
+
+def test_controller_hands_portal_key_to_collector(tmp_path):
+    """Ключ вводится один раз в Контроллере — Сборщик получает его при подключении и запоминает."""
+    async def go():
+        from limit_arena.control.core import ControlCore
+        col = Collector(Config(home=tmp_path, kind="finish", raw=False, announce=False, ws_port=0))
+        col.portal = P.PortalLink(tmp_path, "", "Фотофиниш", col.portal_channels(), url="ws://127.0.0.1:1/",
+                                  insecure_for_tests=True)
+        import websockets
+        srv = await websockets.serve(col._ws_handler, "127.0.0.1", 0)
+        port = list(srv.sockets)[0].getsockname()[1]
+        core = ControlCore(discovery_port=0)
+        core.loop = asyncio.get_running_loop()
+        core.portal_key = KEY
+        core.manual_collectors.add(f"ws://127.0.0.1:{port}")
+        core._sync_collectors()
+        await until(lambda: col.portal.key == KEY)
+        assert P.load_key(tmp_path) == KEY
+        core.set_portal_key("BFLA-12-second")
+        await until(lambda: col.portal.key == "BFLA-12-second")
+        for t in core._col_tasks.values():
+            t.cancel()
+        srv.close()
+        col.store.close()
+    asyncio.run(go())

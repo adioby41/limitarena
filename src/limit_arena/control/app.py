@@ -29,6 +29,7 @@ class ControlBridge(QObject):
         super().__init__()
         self.core = core
         self.core.show_flags = self.get_flags()
+        self.core.portal_key = str(QSettings("LIMIT", "Controller").value("portal_key", "") or "")
         try:
             self.core.sizes = dict(json.loads(QSettings("LIMIT", "Controller").value("screen_sizes", "{}") or "{}"))
         except (ValueError, TypeError):
@@ -57,7 +58,8 @@ class ControlBridge(QObject):
     def _poll(self) -> None:
         cols = self.core.collectors()
         media = self.core.media_files()
-        key = (self.core.version, tuple(c["url"] for c in cols), len(self.core.screens), tuple(media))
+        key = (self.core.version, tuple(c["url"] for c in cols), len(self.core.screens), tuple(media),
+               tuple((c.get("portal") or {}).get("text", "") for c in cols))
         if key == self._seen:
             return
         self._seen = key
@@ -414,6 +416,23 @@ class ControlBridge(QObject):
         self.changed.emit()
 
     flagsAll = Property(bool, get_flags, notify=changed)
+
+    def get_portal_key(self) -> str:
+        k = self.core.portal_key
+        return (k[:8] + "…") if k else ""
+
+    @Slot(str, result=str)
+    def setPortalKey(self, key: str) -> str:
+        """Ключ портала БФЛА — один на соревнование; Контроллер отдаёт его всем Сборщикам."""
+        key = key.strip()
+        if key and (not key.upper().startswith("BFLA-") or len(key) > 200):
+            return "Ключ портала начинается с BFLA-"
+        QSettings("LIMIT", "Controller").setValue("portal_key", key)
+        self.core.set_portal_key(key)
+        self.changed.emit()
+        return ""
+
+    portalKey = Property(str, get_portal_key, notify=changed)
 
     @Slot(str, str)
     def setSize(self, addr: str, size: str) -> None:

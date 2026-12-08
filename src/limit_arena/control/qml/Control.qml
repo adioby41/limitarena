@@ -56,6 +56,17 @@ Rectangle {
     readonly property string gkind: group === "" ? "all" : (group === "@big" ? "big" : "small")
     // "@big" / "@small" — тип экрана (⚙ на карточке), остальное — созданные группы
     function gname(g) { return g === "" ? "все экраны" : (g === "@big" ? "Большой экран" : (g === "@small" ? "Маленький экран" : g)) }
+    // худшее состояние портала среди Сборщиков с ключом: red > yellow > green
+    readonly property string portalLevel: {
+        var lv = "";
+        for (var i = 0; i < collectors.length; i++) {
+            var p = collectors[i].portal || {};
+            if (p.level === "red") return "red";
+            if (p.level === "yellow") lv = "yellow";
+            else if (p.level === "green" && lv === "") lv = "green";
+        }
+        return lv;
+    }
     function online(g) { return screens.filter(function(s) { return s.online && root.inG(s, g) }).length }
     function inG(s, g) { return g === "" || (g === "@big" || g === "@small" ? "@" + s.size === g : s.group === g) }
     readonly property string groupShown: {
@@ -146,6 +157,49 @@ Rectangle {
                 Pill { label: "Добавить файл"; onClicked: fileDlg.open() }
                 Item { Layout.fillWidth: true }
                 Pill { label: "Закрыть"; onClicked: mediaPop.close() }
+            }
+        }
+    }
+
+    Popup {
+        id: portalPop
+        objectName: "portalPop"
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(root.width - 40, 640); modal: true; padding: 20
+        background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
+        ColumnLayout {
+            anchors.fill: parent; spacing: 12
+            Text { text: "ПОРТАЛ БФЛА · КЛЮЧ СОРЕВНОВАНИЯ"; color: root.ecru; font.family: root.head; font.pixelSize: 18 }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 12
+                   text: "Ключ берётся на портале: настройки соревнования → «Ключ для Сборщика». Введите его один раз здесь — "
+                         + "Контроллер сам передаст его всем Сборщикам в сети (и тем, что включатся позже)." }
+            Text { color: root.ecru; font.pixelSize: 13
+                   text: "Сейчас: " + ((control && control.portalKey) ? control.portalKey : "ключа нет") }
+            RowLayout {
+                Layout.fillWidth: true
+                Field { id: portalIn; Layout.fillWidth: true; placeholderText: "BFLA-…"; echoMode: TextInput.Password
+                        onAccepted: portalSave.clicked() }
+                Pill { id: portalSave; label: "Сохранить и раздать"; active: true
+                       onClicked: { portalErr.text = control.setPortalKey(portalIn.text); if (!portalErr.text) portalIn.text = "" } }
+            }
+            Text { id: portalErr; color: root.red; font.pixelSize: 13; visible: text !== "" }
+            Text { text: "СБОРЩИКИ"; color: root.muted; font.family: root.head; font.pixelSize: 14 }
+            Repeater {
+                model: root.collectors
+                RowLayout {
+                    Layout.fillWidth: true
+                    readonly property var p: modelData.portal || {}
+                    Rectangle { width: 10; height: 10; radius: 5
+                                color: ({ "green": "#3CCB5A", "yellow": "#F2C230", "red": root.red })[p.level] || root.muted }
+                    Text { text: modelData.name; color: root.ecru; font.pixelSize: 13; Layout.preferredWidth: 160; elide: Text.ElideRight }
+                    Text { Layout.fillWidth: true; color: root.muted; font.pixelSize: 13; elide: Text.ElideRight
+                           text: p.text || "старая версия Сборщика — обновите" }
+                }
+            }
+            Text { visible: root.collectors.length === 0; color: root.muted; font.pixelSize: 13; text: "Сборщиков в сети пока нет." }
+            RowLayout {
+                Item { Layout.fillWidth: true }
+                Pill { label: "Закрыть"; onClicked: portalPop.close() }
             }
         }
     }
@@ -722,6 +776,19 @@ Rectangle {
                 Text { color: root.muted; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter
                        text: "Экранов: " + root.screens.filter(function(s) { return s.online }).length + " из " + root.screens.length
                              + "  ·  Сборщиков: " + root.collectors.length }
+                // портал БФЛА: один ключ на соревнование — Контроллер раздаёт его всем Сборщикам
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 34; radius: 17; color: "#24282C"
+                    border.color: !control || !control.portalKey ? root.line : (root.portalLevel === "red" ? root.red : root.line)
+                    width: portalTxt.implicitWidth + 40
+                    Rectangle { x: 14; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4
+                                color: ({ "green": "#3CCB5A", "yellow": "#F2C230", "red": root.red })[root.portalLevel] || root.muted }
+                    Text { id: portalTxt; x: 28; anchors.verticalCenter: parent.verticalCenter; font.pixelSize: 13; color: root.ecru
+                           text: "Портал: " + ((control && control.portalKey) ? control.portalKey : "нет ключа") }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                onClicked: { portalIn.text = ""; portalErr.text = ""; portalPop.open() } }
+                }
             }
             Row {
                 spacing: 8; height: 40
