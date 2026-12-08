@@ -28,7 +28,7 @@ Item {
     // ---------- спортсмен ----------
     AthleteRow {
         id: ath
-        x: 10 * u; y: 34 * u; width: 316 * u
+        x: 4 * u; y: 34 * u; width: 328 * u              // место и попытка — к краям табло
         theme: w.theme
         place: view.place ? String(view.place) : ""
         surname: view.surname || (view.name || "").toUpperCase()
@@ -148,11 +148,11 @@ Item {
     SequentialAnimation {
         id: resAnim
         PropertyAction { target: big; property: "transformOrigin"; value: Item.Center }
+        // без увеличения больше 1: цифры и кружок/крест стоят у краёв — при 1.1 обрезались
         ParallelAnimation {
-            NumberAnimation { target: big; property: "opacity"; from: 0; to: 1; duration: 180 }
-            NumberAnimation { target: big; property: "scale"; from: 0.6; to: 1.1; duration: 260; easing.type: Easing.OutCubic }
+            NumberAnimation { target: big; property: "opacity"; from: 0; to: 1; duration: 200 }
+            NumberAnimation { target: big; property: "scale"; from: 0.7; to: 1.0; duration: 380; easing.type: Easing.OutCubic }
         }
-        NumberAnimation { target: big; property: "scale"; to: 1.0; duration: 180; easing.type: Easing.InOutQuad }
         // крест — встряхнуть
         SequentialAnimation {
             loops: 1
