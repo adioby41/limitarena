@@ -18,13 +18,20 @@ Item {
     readonly property var podium: ({ "1": "#F2C230", "2": "#D3D8DF", "3": "#D98A45" })
     readonly property real cx: (1920 - 1800) / 2 * v + (width - 1920 * v) / 2       // левый край таблицы
     readonly property real cw: 1800 * v
-    readonly property real rowH: 70 * v               // 10 строк + место под логотип внизу справа
+    // строки растянуты на всю свободную высоту: от шапки до логотипа внизу (8 строк — по 88, 10 — по 70)
+    readonly property real f: Math.min(1.15, (1080 - 266 - 104) / Math.max(per, 8) / 78)   // крупнее при 8 строках
+    readonly property real rowH: (1080 - 266 - 104) / Math.max(per, 8) * v
     readonly property real top0: (height - 1080 * v) / 2 + 266 * v
 
-    property var shown: all.slice(page * per, page * per + per)
-    onAllChanged: { if (page >= pages) page = 0; shown = all.slice(page * per, page * per + per) }
+    // scroll: большой экран, живой забег — без страниц: все строки, плавная прокрутка вниз
+    readonly property bool scroll: !!view.scroll && all.length > per
+    property real off: 0
+    property var shown: scroll ? all : all.slice(page * per, page * per + per)
+    onAllChanged: { if (page >= pages) page = 0; shown = scroll ? all : all.slice(page * per, page * per + per) }
+    function rollStart() { off = 0; vp.opacity = 1; if (scroll) roll.restart(); else roll.stop() }
+    onScrollChanged: rollStart()
     readonly property string key: (view.title || "") + "|" + (view.subtitle || "")
-    onKeyChanged: { page = 0; shown = all.slice(0, per); enter.restart() }
+    onKeyChanged: { page = 0; off = 0; shown = scroll ? all : all.slice(0, per); enter.restart(); rollStart() }
 
     // ---------- шапка ----------
     Item {
@@ -53,13 +60,13 @@ Item {
         }
         Text {
             id: pg
-            visible: t.pages > 1 && !clk.visible
+            visible: t.pages > 1 && !clk.visible && !t.scroll
             anchors.right: parent.right; y: 18 * t.v
             text: (t.page + 1) + " / " + t.pages
             color: theme.text2; font.family: theme.font; font.pixelSize: 52 * t.v
         }
         Rectangle {                                   // ход страницы — тонкая линия под шапкой
-            visible: t.pages > 1
+            visible: t.pages > 1 && !t.scroll
             y: 176 * t.v; height: 4 * t.v; color: "#262626"; width: parent.width
             Rectangle { id: bar; height: parent.height; color: theme.accent; width: 0 }
         }
@@ -81,86 +88,104 @@ Item {
     }
 
     // ---------- строки ----------
-    Column {
-        id: rowsCol
-        x: t.cx; y: t.top0
-        Repeater {
-            model: t.shown
-            Item {
-                id: rowItem
-                width: t.cw; height: t.rowH
-                property var r: modelData
-                Rectangle { anchors.fill: parent; anchors.topMargin: 3 * t.v; anchors.bottomMargin: 3 * t.v
-                            color: index % 2 ? "#0F0F0F" : "#161616"; opacity: 0.92 }
-                Row {
-                    anchors.fill: parent
-                    Repeater {
-                        model: t.cols
-                        Item {
-                            width: t.cw * modelData.w / t.wsum; height: t.rowH
-                            readonly property var c: modelData
-                            readonly property string val: String(rowItem.r[c.key === "name" ? "surname" : c.key] || "")
-                            // место
-                            Rectangle {
-                                visible: c.kind === "place" && val !== ""
-                                anchors.centerIn: parent
-                                width: 62 * t.v; height: width
-                                radius: t.podium[val] ? width / 2 : 0
-                                color: t.podium[val] || theme.accent
-                                Text { anchors.centerIn: parent; text: val; color: "#000000"; font.family: theme.font
-                                       font.pixelSize: (val.length > 1 ? 36 : 44) * t.v }
-                            }
-                            // фамилия + инициал: высота букв одна у всех, длинное — сужаем интервал и ширину букв
-                            FitText {
-                                visible: c.kind === "name"
-                                anchors.verticalCenter: parent.verticalCenter
-                                x: 18 * t.v
-                                maxWidth: parent.width - 24 * t.v
-                                family: theme.font; size: 50 * t.v; color: theme.text
-                                text: (rowItem.r.surname || "") + ((rowItem.r.first || rowItem.r.initial) ? " " + (rowItem.r.first || rowItem.r.initial) : "")
-                                richPrefix: rowItem.r.surname || ""
-                                tailColor: "#9A9A9A"
-                            }
-                            // команда / регион
-                            Rectangle {
-                                visible: c.kind === "team" && val !== ""
-                                anchors.verticalCenter: parent.verticalCenter
-                                x: 6 * t.v; width: parent.width - 18 * t.v; height: 50 * t.v
-                                color: "#2A2A2A"
-                                Text { anchors.centerIn: parent; width: parent.width - 12 * t.v
-                                       horizontalAlignment: Text.AlignHCenter
-                                       text: val; color: "#C8C8C8"; font.family: theme.font; font.pixelSize: 32 * t.v
-                                       fontSizeMode: Text.HorizontalFit; minimumPixelSize: 18 * t.v }
-                            }
-                            // Q / q
-                            Rectangle {
-                                visible: c.kind === "mark" && val !== ""
-                                anchors.centerIn: parent
-                                width: 56 * t.v; height: 56 * t.v; color: "transparent"
-                                border.width: 4 * t.v; border.color: theme.accent
-                                Text { anchors.centerIn: parent; text: val; color: theme.accent
-                                       font.family: theme.font; font.pixelSize: 40 * t.v }
-                            }
-                            // результат, попытки, дорожка/забег
-                            Text {
-                                visible: c.kind !== "place" && c.kind !== "name" && c.kind !== "team" && c.kind !== "mark"
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - (c.align === "right" ? 6 * t.v : 0)
-                                horizontalAlignment: c.align === "right" ? Text.AlignRight
-                                                     : (c.align === "center" ? Text.AlignHCenter : Text.AlignLeft)
-                                text: val
-                                font.family: theme.font
-                                font.pixelSize: (c.kind === "result" ? 54 : (c.kind === "attempt" ? 36 : 42)) * t.v
-                                fontSizeMode: Text.HorizontalFit; minimumPixelSize: 20 * t.v
-                                color: {
-                                    if (c.kind === "result") return rowItem.r.resultRed ? theme.red : theme.accent;
-                                    if (c.kind === "attempt") {
-                                        if (rowItem.r[c.key + "Best"]) return theme.accent;
-                                        if (val.indexOf("X") >= 0 && val.indexOf("O") < 0) return theme.red;
-                                        if (val === "-" || val === "") return theme.text2;
+    // строк больше, чем помещается (scroll): видно per строк, список плавно катится вниз и возвращается
+    Item {
+        id: vp
+        x: 0; y: t.top0; width: t.width
+        height: t.scroll ? t.per * t.rowH : t.height - t.top0
+        clip: t.scroll
+        // края списка при прокрутке — мягкие: сверху и снизу строки уходят в тень
+        Rectangle {
+            z: 2; visible: t.scroll && t.off > 1
+            width: parent.width; height: t.rowH * 0.7
+            gradient: Gradient { GradientStop { position: 0; color: "#E6000000" } GradientStop { position: 1; color: "#00000000" } }
+        }
+        Rectangle {
+            z: 2; visible: t.scroll && t.off < roll.dist - 1
+            y: parent.height - height; width: parent.width; height: t.rowH * 0.7
+            gradient: Gradient { GradientStop { position: 0; color: "#00000000" } GradientStop { position: 1; color: "#E6000000" } }
+        }
+        Column {
+            id: rowsCol
+            x: t.cx; y: -t.off
+            Repeater {
+                model: t.shown
+                Item {
+                    id: rowItem
+                    width: t.cw; height: t.rowH
+                    property var r: modelData
+                    Rectangle { anchors.fill: parent; anchors.topMargin: 3 * t.v; anchors.bottomMargin: 3 * t.v
+                                color: index % 2 ? "#0F0F0F" : "#161616"; opacity: 0.92 }
+                    Row {
+                        anchors.fill: parent
+                        Repeater {
+                            model: t.cols
+                            Item {
+                                width: t.cw * modelData.w / t.wsum; height: t.rowH
+                                readonly property var c: modelData
+                                readonly property string val: String(rowItem.r[c.key === "name" ? "surname" : c.key] || "")
+                                // место
+                                Rectangle {
+                                    visible: c.kind === "place" && val !== ""
+                                    anchors.centerIn: parent
+                                    width: 62 * t.v * t.f; height: width
+                                    radius: t.podium[val] ? width / 2 : 0
+                                    color: t.podium[val] || theme.accent
+                                    Text { anchors.centerIn: parent; text: val; color: "#000000"; font.family: theme.font
+                                           font.pixelSize: (val.length > 1 ? 36 : 44) * t.v * t.f }
+                                }
+                                // фамилия + инициал: высота букв одна у всех, длинное — сужаем интервал и ширину букв
+                                FitText {
+                                    visible: c.kind === "name"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    x: 18 * t.v
+                                    maxWidth: parent.width - 24 * t.v
+                                    family: theme.font; size: 50 * t.v * t.f; color: theme.text
+                                    text: (rowItem.r.surname || "") + ((rowItem.r.first || rowItem.r.initial) ? " " + (rowItem.r.first || rowItem.r.initial) : "")
+                                    richPrefix: rowItem.r.surname || ""
+                                    tailColor: "#9A9A9A"
+                                }
+                                // команда / регион
+                                Rectangle {
+                                    visible: c.kind === "team" && val !== ""
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    x: 6 * t.v; width: parent.width - 18 * t.v; height: 50 * t.v * t.f
+                                    color: "#2A2A2A"
+                                    Text { anchors.centerIn: parent; width: parent.width - 12 * t.v
+                                           horizontalAlignment: Text.AlignHCenter
+                                           text: val; color: "#C8C8C8"; font.family: theme.font; font.pixelSize: 32 * t.v * t.f
+                                           fontSizeMode: Text.HorizontalFit; minimumPixelSize: 18 * t.v }
+                                }
+                                // Q / q
+                                Rectangle {
+                                    visible: c.kind === "mark" && val !== ""
+                                    anchors.centerIn: parent
+                                    width: 56 * t.v * t.f; height: 56 * t.v * t.f; color: "transparent"
+                                    border.width: 4 * t.v; border.color: theme.accent
+                                    Text { anchors.centerIn: parent; text: val; color: theme.accent
+                                           font.family: theme.font; font.pixelSize: 40 * t.v * t.f }
+                                }
+                                // результат, попытки, дорожка/забег
+                                Text {
+                                    visible: c.kind !== "place" && c.kind !== "name" && c.kind !== "team" && c.kind !== "mark"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - (c.align === "right" ? 6 * t.v : 0)
+                                    horizontalAlignment: c.align === "right" ? Text.AlignRight
+                                                         : (c.align === "center" ? Text.AlignHCenter : Text.AlignLeft)
+                                    text: val
+                                    font.family: theme.font
+                                    font.pixelSize: (c.kind === "result" ? 54 : (c.kind === "attempt" ? 36 : 42)) * t.v * t.f
+                                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: 20 * t.v
+                                    color: {
+                                        if (c.kind === "result") return rowItem.r.resultRed ? theme.red : theme.accent;
+                                        if (c.kind === "attempt") {
+                                            if (rowItem.r[c.key + "Best"]) return theme.accent;
+                                            if (val.indexOf("X") >= 0 && val.indexOf("O") < 0) return theme.red;
+                                            if (val === "-" || val === "") return theme.text2;
+                                            return theme.text;
+                                        }
                                         return theme.text;
                                     }
-                                    return theme.text;
                                 }
                             }
                         }
@@ -174,7 +199,7 @@ Item {
     Timer {
         id: pager
         interval: 8000; repeat: true
-        running: t.pages > 1 && t.visible
+        running: t.pages > 1 && t.visible && !t.scroll
         onTriggered: leave.restart()
     }
     NumberAnimation { id: barAnim; target: bar; property: "width"; from: 0; to: head.width; duration: pager.interval
@@ -193,7 +218,27 @@ Item {
         NumberAnimation { target: rowsCol; property: "opacity"; from: 0; to: 1; duration: 450; easing.type: Easing.OutQuad }
         NumberAnimation { target: rowsCol; property: "x"; from: t.cx + 60 * t.v; to: t.cx; duration: 500; easing.type: Easing.OutCubic }
     }
-    Component.onCompleted: enter.restart()
+    Component.onCompleted: { enter.restart(); rollStart() }
+
+    // прокрутка: 5 с наверху, вниз ~1 строка в секунду, 5 с внизу, мягко наверх — и снова
+    SequentialAnimation {
+        id: roll
+        running: false
+        loops: Animation.Infinite
+        readonly property real dist: Math.max(0, (t.all.length - t.per) * t.rowH)
+        PauseAnimation { duration: 5000 }
+        NumberAnimation { target: t; property: "off"; from: 0; to: roll.dist
+                          duration: Math.max(1000, (t.all.length - t.per) * 1100); easing.type: Easing.InOutSine }
+        PauseAnimation { duration: 5000 }
+        // наверх — не обратной прокруткой: строки тают, список встаёт в начало и мягко появляется
+        NumberAnimation { target: vp; property: "opacity"; to: 0; duration: 450; easing.type: Easing.InQuad }
+        PropertyAction { target: t; property: "off"; value: 0 }
+        ParallelAnimation {
+            NumberAnimation { target: vp; property: "opacity"; to: 1; duration: 600; easing.type: Easing.OutQuad }
+            NumberAnimation { target: rowsCol; property: "x"; from: t.cx + 40 * t.v; to: t.cx; duration: 650; easing.type: Easing.OutCubic }
+        }
+    }
+    onVisibleChanged: if (visible) rollStart()
 
     // логотип LIMIT — внизу справа
     Image {

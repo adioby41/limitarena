@@ -394,7 +394,7 @@ class ScreenApp:
         if t is None:
             return None
         # стартовые — по 8 строк, результаты — по 10; бегущее время на большом экране не нужно
-        return dict(t, per=10 if "езультаты" in (t.get("subtitle") or "") else 8)
+        return dict(t, per=8, scroll=True)       # 8 строк; больше — плавно катится вниз
 
     # ---------- команды Контроллера ----------
     def _control(self, msg: dict) -> None:
