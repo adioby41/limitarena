@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 CLOCK_STALE_SEC = 1.0          # кадров нет дольше — часы остановлены (после «Стоп»)
 STOP_HOLD_SEC = 120.0          # остановившееся время держим на табло до результатов, но не дольше
-MAX_RACE_SEC = 3 * 3600       # дольше — не время забега (часы FinishLynx без нового старта)
+MAX_RACE_SEC = 24 * 3600      # время суток идёт отдельным кадром (D), поэтому часы забега — любые до суток
 LONG_RACE_M = 1700            # длиннее — «погоня»: победитель, следующие по одному, внизу время забега
 RACE_START_SEC = 60.0         # часы забега должны пройти через 0…60 с, иначе это не старт
 WINNER_SEC = 10.0             # на длинных: карточка победителя столько секунд
@@ -189,13 +189,12 @@ class ScreenModel:
             if self.kind == "finish":
                 running_before = self._clock_running(prev, now)
                 sec = it.get("seconds")
-                # время забега видели с нуля (< 60 с) — это старт; часы, что крутятся непрерывно
-                # (не сброшены, тренировка на записях), забегом не считаются
-                if sec is not None and sec < RACE_START_SEC:
+                # старт — часы пошли после паузы (или с нуля); на соревнованиях время бывает запущено
+                # «с ходу» после ошибки — с любого значения, поэтому значение не проверяется
+                if it.get("pre_start"):
+                    self._clock_ok = False         # сброс часов: ждём старт
+                elif sec is not None and (sec < RACE_START_SEC or not running_before):
                     self._clock_ok = True
-                elif it.get("pre_start") or (sec is not None and prev.get("seconds") is not None
-                                             and sec + 1 < prev["seconds"]):
-                    self._clock_ok = False         # сброс часов: ждём новый старт с нуля
                 d["timer"] = dict(it, received=now)
                 if self._clock_ok and not it.get("pre_start") and not it.get("stopped") and not running_before:
                     self.clock_started_at = now
