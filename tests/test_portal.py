@@ -258,3 +258,30 @@ def test_uplink_gives_screens_nothing(tmp_path):
         srv.close()
         col.store.close()
     asyncio.run(go())
+
+
+def test_channel_busy_shows_red_and_retries(tmp_path):
+    """Второй ноутбук с тем же каналом: портал отвечает channel_busy — красное сообщение, данные копятся, повтор."""
+    async def go():
+        fp = FakePortal(error="channel_busy")
+        orig = fp.handler
+
+        async def handler(ws):
+            fp.error_extra = True
+            fp.conns.append(ws)
+            fp.hellos.append(json.loads(await ws.recv()))
+            await ws.send(json.dumps({"t": "error", "code": "channel_busy", "ch": "field", "nb": 1, "by": "Ноутбук А"}))
+            await ws.close()
+        fp.handler = handler
+        url = await fp.start()
+        L = link(tmp_path, url)
+        P.RETRY["channel_busy"] = 0.3
+        task = asyncio.ensure_future(L.run())
+        L.enqueue("field", 1, b"keep")
+        await until(lambda: len(fp.hellos) >= 2)            # повторяет попытку
+        task.cancel()
+        st = L.status()
+        assert st["level"] == "red" and "Сектор 1 уже передаёт другой ноутбук («Ноутбук А»)" in st["text"]
+        assert st["queue"] == 1
+        P.RETRY["channel_busy"] = 30.0
+    asyncio.run(go())

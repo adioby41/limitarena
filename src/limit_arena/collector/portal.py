@@ -31,8 +31,11 @@ ERRORS = {
     "not_today": "Соревнование по ключу не сегодня",
     "not_live": "Секретарь не включил приём Lynx",
     "too_fast": "Портал просит помедленнее",
+    "channel_busy": "Этот канал уже передаёт другой ноутбук",
 }
-RETRY = {"not_today": 300.0, "not_live": 30.0, "too_fast": 10.0}
+RETRY = {"not_today": 300.0, "not_live": 30.0, "too_fast": 10.0, "channel_busy": 30.0}
+CH_NAMES = {"finish": "Фотофиниш", "finish_board": "Фотофиниш (время)", "field": "Сектор {nb}",
+            "field_board": "Сектор {nb} (таймер)", "reaction": "ReacTime"}
 
 
 def mask(key: str) -> str:
@@ -360,11 +363,16 @@ class PortalLink:
     def _error(self, msg: dict):
         code = str(msg.get("code") or "")
         self.message = ERRORS.get(code, code or "ошибка портала")
+        if code == "channel_busy":          # тот же канал уже шлёт другой ноутбук (два «сектора 1», два фотофиниша)
+            ch = CH_NAMES.get(str(msg.get("ch") or ""), str(msg.get("ch") or "канал")).format(nb=msg.get("nb") or "")
+            by = str(msg.get("by") or "").strip()
+            self.message = f"{ch} уже передаёт другой ноутбук" + (f" («{by}»)" if by else "") \
+                + " — проверьте номер сектора в Lynx; данные копятся"
         log.warning("портал: %s", self.message)
         if code == "bad_key":
             self.state = "error"
             return "stop"
-        self.state = "error" if code == "not_today" else "down"
+        self.state = "error" if code in ("not_today", "channel_busy") else "down"
         if not self.since:
             self.since = time.time()
         return RETRY.get(code, 15.0)
