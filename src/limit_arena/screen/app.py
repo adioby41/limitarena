@@ -259,7 +259,7 @@ class ScreenApp:
                 from .tables import ruler_view
                 rv = ruler_view(self.model, self.ruler.get("records"), self.ruler)
                 view = {**rv, "connected": self.model.connected}
-            elif self._is_big() and view.get("mode") in ("start", "results", "clock", "finish", "chase", "field"):
+            elif self._is_big() and view.get("mode") in ("start", "results", "clock", "chase", "field"):
                 big = self._big_live(view)             # большой экран: забег / сектор целиком таблицей
                 if big is not None:
                     view = {**big, "connected": self.model.connected}
@@ -388,12 +388,13 @@ class ScreenApp:
                 res = view.get("result") or ""
                 t = dict(t, subtitle=f"Сейчас: {now}" + (f" · {what}" if what else "") + (f" · {res}" if res else ""))
             return t
+        if mode == "finish":
+            return None                        # победитель с результатом 10 с — тот же шаблон, что на табло
         t = self._big_heat()
         if t is None:
             return None
-        if mode in ("clock", "chase") and view.get("clockText"):
-            t = dict(t, clock=view["clockText"], clockStopped=bool(view.get("clockStopped")))
-        return t
+        # стартовые — по 8 строк, результаты — по 10; бегущее время на большом экране не нужно
+        return dict(t, per=10 if "езультаты" in (t.get("subtitle") or "") else 8)
 
     # ---------- команды Контроллера ----------
     def _control(self, msg: dict) -> None:

@@ -12,7 +12,7 @@ Item {
     readonly property var cols: view.columns || []
     readonly property real wsum: cols.reduce(function(a, c) { return a + (c.w || 0) }, 0) || 100
     readonly property var all: view.rows || []
-    readonly property int per: 10
+    readonly property int per: view.per || 10        // стартовые на большом экране — по 8
     readonly property int pages: Math.max(1, Math.ceil(all.length / per))
     property int page: 0
     readonly property var podium: ({ "1": "#F2C230", "2": "#D3D8DF", "3": "#D98A45" })
