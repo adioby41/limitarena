@@ -117,7 +117,7 @@ Item {
                                 x: 18 * t.v
                                 maxWidth: parent.width - 24 * t.v
                                 family: theme.font; size: 50 * t.v; color: theme.text
-                                text: (rowItem.r.surname || "") + (rowItem.r.initial ? " " + rowItem.r.initial : "")
+                                text: (rowItem.r.surname || "") + ((rowItem.r.first || rowItem.r.initial) ? " " + (rowItem.r.first || rowItem.r.initial) : "")
                                 richPrefix: rowItem.r.surname || ""
                                 tailColor: "#9A9A9A"
                             }

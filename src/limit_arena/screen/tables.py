@@ -34,7 +34,9 @@ def time_seconds(t: str | None) -> float | None:
 def _person(name: str, team: str) -> dict:
     sur, ini = split_name(name)
     fk = flag_key(team)
-    return {"surname": sur, "initial": ini, "team": team or "", "flag": fk, "flagLabel": FLAG_LABELS.get(fk, fk)}
+    parts = (name or "").split()
+    first = " ".join(p[:1].upper() + p[1:].lower() for p in parts[:-1])     # большой экран: имя целиком
+    return {"surname": sur, "initial": ini, "first": first, "team": team or "", "flag": fk, "flagLabel": FLAG_LABELS.get(fk, fk)}
 
 
 def _run_line(l: dict) -> dict:
@@ -58,15 +60,16 @@ def _title(m: ScreenModel, ev, rnd) -> str:
 
 RUN_COLS = [{"key": "place", "label": "", "w": 7, "kind": "place"},
             {"key": "lane", "label": "ДОР", "w": 6, "align": "center"},
-            {"key": "name", "label": "", "w": 47, "kind": "name"},
+            {"key": "bib", "label": "№", "w": 7, "align": "center"},
+            {"key": "name", "label": "", "w": 40, "kind": "name"},
             {"key": "team", "label": "", "w": 14, "kind": "team"},
             {"key": "result", "label": "", "w": 18, "align": "right", "kind": "result"},
             {"key": "mark", "label": "", "w": 8, "align": "center", "kind": "mark"}]
 
 
 def _cells(r: dict, result: str = "", mark: str = "", place: str | None = None) -> dict:
-    return {"place": r["place"] if place is None else place, "lane": r.get("lane", ""),
-            "surname": r["surname"], "initial": r["initial"], "team": r["flagLabel"] or r["team"],
+    return {"place": r["place"] if place is None else place, "lane": r.get("lane", ""), "bib": str(r.get("bib") or ""),
+            "surname": r["surname"], "initial": r["initial"], "first": r.get("first", ""), "team": r["flagLabel"] or r["team"],
             "result": result, "resultRed": bool(r.get("status")), "mark": mark}
 
 
@@ -168,7 +171,8 @@ def field_table(m: ScreenModel, ev, rnd) -> dict | None:
         hts = sorted({v["height"] for v in d.get("vertical", []) if str(v["event_no"]) == str(ev)
                       and str(v["round"]) == str(rnd)}, key=lambda x: _float(x) or 0)[-9:]
         cols = [{"key": "place", "label": "", "w": 6, "kind": "place"},
-                {"key": "name", "label": "", "w": 28, "kind": "name"},
+                {"key": "bib", "label": "№", "w": 6, "align": "center"},
+                {"key": "name", "label": "", "w": 26, "kind": "name"},
                 {"key": "team", "label": "", "w": 8, "kind": "team"}]
         cols += [{"key": f"a{i}", "label": h, "w": 6, "align": "center", "kind": "attempt"} for i, h in enumerate(hts)]
         cols.append({"key": "result", "label": "", "w": 10, "align": "right", "kind": "result"})
@@ -176,7 +180,7 @@ def field_table(m: ScreenModel, ev, rnd) -> dict | None:
             marks = {v["height"]: v["marks"] or "" for v in d.get("vertical", []) if str(v["event_no"]) == str(ev)
                      and str(v["round"]) == str(rnd) and str(v["bib"]) == str(a.get("bib"))}
             best = a.get("best") or ("NM" if marks else "")
-            c = _cells({**_person(a.get("name") or "", a.get("team") or ""), "place": str(a["place"]),
+            c = _cells({**_person(a.get("name") or "", a.get("team") or ""), "bib": a.get("bib"), "place": str(a["place"]),
                         "status": best == "NM"}, best)
             for i, h in enumerate(hts):
                 c[f"a{i}"] = marks.get(h, "")
@@ -187,7 +191,8 @@ def field_table(m: ScreenModel, ev, rnd) -> dict | None:
         n = max([int(x["attempt"]) for x in att] or [0])
         k = max(n, 3) if n <= 3 else 6
         cols = [{"key": "place", "label": "", "w": 7, "kind": "place"},
-                {"key": "name", "label": "", "w": 34 if k > 3 else 40, "kind": "name"},
+                {"key": "bib", "label": "№", "w": 6, "align": "center"},
+                {"key": "name", "label": "", "w": 30 if k > 3 else 36, "kind": "name"},
                 {"key": "team", "label": "", "w": 11, "kind": "team"}]
         cols += [{"key": f"a{i}", "label": str(i + 1), "w": 7 if k > 3 else 10, "align": "center", "kind": "attempt"}
                  for i in range(k)]
@@ -195,7 +200,7 @@ def field_table(m: ScreenModel, ev, rnd) -> dict | None:
         for a in ranked + rest:
             mine = {int(x["attempt"]): x["mark"] for x in att if str(x["bib"]) == str(a.get("bib"))}
             best = a.get("best") or ("NM" if mine else "")
-            c = _cells({**_person(a.get("name") or "", a.get("team") or ""), "place": str(a["place"]), "status": best == "NM"}, best)
+            c = _cells({**_person(a.get("name") or "", a.get("team") or ""), "bib": a.get("bib"), "place": str(a["place"]), "status": best == "NM"}, best)
             bv = mark_value(a.get("best"))
             for i in range(k):
                 mk = mine.get(i + 1, "")
