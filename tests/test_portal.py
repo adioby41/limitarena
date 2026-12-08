@@ -234,3 +234,27 @@ def test_collectors_share_key_without_controller(tmp_path, monkeypatch):
         assert P.load_key(b_home) == KEY
         a.store.close(); b.store.close()
     asyncio.run(go())
+
+
+def test_uplink_gives_screens_nothing(tmp_path):
+    """«LIMIT Портал»: экраны и Контроллер от него данных не получают (поэтому без ключа LIMIT)."""
+    async def go():
+        import websockets
+        col = Collector(Config(home=tmp_path, kind="finish", raw=False, announce=False, uplink=True))
+        P.save_key(tmp_path, KEY)
+        col.portal = P.PortalLink(tmp_path, KEY, "Фотофиниш", col.portal_channels(), url="ws://127.0.0.1:1/",
+                                  insecure_for_tests=True)
+        srv = await websockets.serve(col._ws_handler, "127.0.0.1", 0)
+        port = list(srv.sockets)[0].getsockname()[1]
+        async with websockets.connect(f"ws://127.0.0.1:{port}") as ws:
+            await ws.send(json.dumps({"type": "snapshot"}))
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(ws.recv(), 0.5)          # ни снимка, ни данных
+            await ws.send(json.dumps({"type": "portal_key_req"}))
+            r = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            assert r["type"] == "portal_key"
+        col.feed("results", b"x")
+        assert col.clients == set() and col.portal.outbox.count() == 1
+        srv.close()
+        col.store.close()
+    asyncio.run(go())

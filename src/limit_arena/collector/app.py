@@ -55,6 +55,7 @@ class Config:
     announce: bool = True              # объявлять себя в сети для Контроллера (UDP)
     sector: int | None = None          # номер сектора (nb) для портала: 1–6 (FieldLynx)
     reaction_port: int = 1957          # ReacTime (--type reaction): текст RIF на 127.0.0.1:1957
+    uplink: bool = False               # «LIMIT Портал»: только портал — экранам и Контроллеру ничего не отдаёт
 
 
 @dataclass
@@ -252,6 +253,8 @@ class Collector:
             self.clients.discard(ws)
 
     async def _ws_handler(self, ws) -> None:
+        if self.cfg.uplink:                    # «LIMIT Портал»: только обмен ключом портала с соседями
+            return await self._uplink_handler(ws)
         try:
             await ws.send(self.snapshot_msg())   # сразу полный снимок (ТЗ, п. 5.2)
         except websockets.exceptions.ConnectionClosed:
@@ -303,6 +306,23 @@ class Collector:
                                  "encoding": c.parser.encoding} for n, c in self.channels.items()},
                 "db": self.store.counts(), "clients": len(self.clients)}
 
+    async def _uplink_handler(self, ws) -> None:
+        try:
+            async for raw in ws:
+                try:
+                    msg = json.loads(raw)
+                except ValueError:
+                    continue
+                if msg.get("type") == "portal_key_req" and self.portal is not None and self.portal.key:
+                    await ws.send(json.dumps({"type": "portal_key", "key": self.portal.key, "at": self.portal.key_at}))
+                elif msg.get("type") == "portal_key" and self.portal is not None:
+                    k = str(msg.get("key") or "").strip()
+                    if k and k != self.portal.key and len(k) < 200:
+                        self.portal.set_key(k)
+                        log.info("портал: ключ получен от Контроллера")
+        except websockets.exceptions.WebSocketException:
+            pass
+
     # ---------- ключ портала без Контроллера: от соседних Сборщиков ----------
     async def _portal_peers(self, every: float = 10.0) -> None:
         """Ключ ввели в окне одного Сборщика — остальные в сети берут его сами (новее — побеждает).
@@ -319,7 +339,7 @@ class Collector:
             while True:
                 await asyncio.sleep(every)
                 p = self.portal
-                for m in lst.alive("collector"):
+                for m in lst.alive("collector") + lst.alive("uplink"):
                     if m.get("id") == me or not m.get("pk") or m.get("pk") == portal_fp(p):
                         continue
                     if float(m.get("pkt") or 0) <= p.key_at:
@@ -471,6 +491,8 @@ class Collector:
     async def run(self, replay: Path | None = None, speed: float = 1.0,
                   loop: bool = False, demo: bool = False) -> None:
         server = await websockets.serve(self._ws_handler, self.cfg.ws_host, self.cfg.ws_port)
+        if not self.cfg.ws_port:
+            self.cfg.ws_port = list(server.sockets)[0].getsockname()[1]
         log.info("WebSocket on %s:%d", self.cfg.ws_host, self.cfg.ws_port)
         tasks = [self.watch(), self._journal_tick()]
         if self.portal is not None:
@@ -480,7 +502,7 @@ class Collector:
         if self.cfg.announce:
             from ..net.discovery import announce_forever
             tasks.append(announce_forever(lambda: {
-                "role": "collector", "id": f"{self._install_id()}:{self.cfg.ws_port}", "name": self.cfg.node,
+                "role": "uplink" if self.cfg.uplink else "collector", "id": f"{self._install_id()}:{self.cfg.ws_port}", "name": self.cfg.node,
                 "kind": self.cfg.kind, "port": self.cfg.ws_port, "screens": len(self.clients),
                 "profile": self.profile, "version": _ver(),
                 "portal": ({k: v for k, v in self.portal.status().items() if k in ("state", "text", "level", "queue")}

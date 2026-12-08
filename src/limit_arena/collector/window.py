@@ -31,14 +31,14 @@ def set_key_sink(fn: Callable[[str], str] | None) -> None:
         _key_sink.append(fn)
 
 
-def run_in_window(work: Callable[[], None], version: str) -> None:
+def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT Сборщик") -> None:
     from PySide6.QtCore import QFileInfo, QObject, Qt, QTimer, Signal
     from PySide6.QtGui import QFont
     from PySide6.QtWidgets import (QApplication, QFileIconProvider, QHBoxLayout, QLabel, QLineEdit,
                                    QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
     from ..winapp import set_app_id
-    set_app_id("Collector")
+    set_app_id("Portal" if "Портал" in title else "Collector")
     app = QApplication.instance() or QApplication(sys.argv[:1])
 
     class Pipe(QObject):
@@ -58,7 +58,7 @@ def run_in_window(work: Callable[[], None], version: str) -> None:
     logging.getLogger().addHandler(h)
 
     w = QWidget()
-    w.setWindowTitle(f"LIMIT Сборщик · v{version}")
+    w.setWindowTitle(f"{title} · v{version}")
     if getattr(sys, "frozen", False):
         w.setWindowIcon(QFileIconProvider().icon(QFileInfo(sys.executable)))
     w.resize(620, 400)
@@ -74,7 +74,7 @@ def run_in_window(work: Callable[[], None], version: str) -> None:
     status.setFont(f)
     status.setWordWrap(True)
     lay.addWidget(status)
-    hint = QLabel("Окно можно свернуть. Пока оно открыто, Сборщик работает.")
+    hint = QLabel("Окно можно свернуть. Пока программа открыта, данные идут дальше.")
     hint.setStyleSheet("color:#8C9196")
     lay.addWidget(hint)
     log = QPlainTextEdit()
@@ -149,13 +149,13 @@ def run_in_window(work: Callable[[], None], version: str) -> None:
     row.addStretch(1)
     mini = QPushButton("Свернуть")
     mini.clicked.connect(w.showMinimized)
-    quit_ = QPushButton("Закрыть Сборщик")
+    quit_ = QPushButton("Закрыть")
     row.addWidget(mini)
     row.addWidget(quit_)
     lay.addLayout(row)
 
     def ask_close() -> bool:
-        return QMessageBox.question(w, "LIMIT Сборщик", "Закрыть Сборщик?\nЭкраны перестанут получать результаты.",
+        return QMessageBox.question(w, title, f"Закрыть {title}?\nДанные перестанут уходить дальше.",
                                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
 
     def really_quit():
@@ -192,7 +192,7 @@ def run_in_window(work: Callable[[], None], version: str) -> None:
         tray = QSystemTrayIcon(w.windowIcon() if not w.windowIcon().isNull() else dot("#8C9196"), w)
         tm = QMenu()
         tm.addAction("Показать окно", lambda: (w.showNormal(), w.raise_(), w.activateWindow()))
-        tm.addAction("Закрыть Сборщик", lambda: ask_close() and really_quit())
+        tm.addAction("Закрыть", lambda: ask_close() and really_quit())
         tray.setContextMenu(tm)
         tray.activated.connect(lambda r: (w.showNormal(), w.raise_(), w.activateWindow())
                                if r in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
@@ -220,7 +220,7 @@ def run_in_window(work: Callable[[], None], version: str) -> None:
             pch.setText("   ".join(parts) or "Каналов для портала нет (для FieldLynx нужен номер сектора)")
             if tray is not None:
                 tray.setIcon(dot(col))
-                tray.setToolTip(f"LIMIT Сборщик · портал: {st['text']}")
+                tray.setToolTip(f"{title} · портал: {st['text']}")
     t = QTimer(w)
     t.timeout.connect(tick)
     t.start(500)

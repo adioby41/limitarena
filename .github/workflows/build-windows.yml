@@ -40,6 +40,10 @@ jobs:
         run: >
           pyinstaller --noconfirm --clean --onedir --name LimitCollector --windowed --icon packaging/icons/collector.ico
           --hidden-import PySide6.QtWidgets --paths src packaging/collector_entry.py
+      - name: Build LimitPortal
+        run: >
+          pyinstaller --noconfirm --clean --onedir --name LimitPortal --windowed --icon packaging/icons/collector.ico
+          --hidden-import PySide6.QtWidgets --paths src packaging/uplink_entry.py
       - name: Build LimitScreen
         run: >
           pyinstaller --noconfirm --clean --onedir --name LimitScreen --windowed --icon packaging/icons/screen.ico
@@ -67,6 +71,12 @@ jobs:
         run: |
           # каждая программа — своя папка: на компьютер ставим только то, что на нём работает
           $C = "LIMIT_Arena/Сборщик"; $S = "LIMIT_Arena/Экран"; $K = "LIMIT_Arena/Контроллер"
+          # «LIMIT Портал» — отдельный комплект: только Lynx -> портал БФЛА, без экранов и без ключа LIMIT
+          $P = "LIMIT_Portal"; New-Item -ItemType Directory -Force $P | Out-Null
+          Copy-Item -Recurse -Force dist/LimitPortal/* $P/
+          Copy-Item lynx_scripts/*.lss $P/
+          Copy-Item packaging/kit/ПОРТАЛ.txt, packaging/kit/НАСТРОЙКА.txt $P/
+          Set-Content -Encoding utf8 "$P/ВЕРСИЯ.txt" "LIMIT Портал v$env:VER"
           foreach ($d in $C, $S, $K) { New-Item -ItemType Directory -Force $d | Out-Null }
           Copy-Item -Recurse -Force dist/LimitCollector/* $C/
           Copy-Item -Recurse -Force dist/LimitScreen/* $S/
@@ -130,6 +140,7 @@ jobs:
           Compress-Archive -Path "LIMIT_Arena/Сборщик" -DestinationPath "LIMIT_Collector_v$env:VER.zip" -Force
           Compress-Archive -Path "LIMIT_Arena/Экран" -DestinationPath "LIMIT_Screen_v$env:VER.zip" -Force
           Compress-Archive -Path "LIMIT_Arena/Контроллер" -DestinationPath "LIMIT_Control_v$env:VER.zip" -Force
+          Compress-Archive -Path "LIMIT_Portal" -DestinationPath "LIMIT_Portal_v$env:VER.zip" -Force
           New-Item -ItemType Directory -Force LIMIT_Keys | Out-Null
           Copy-Item -Recurse -Force dist/LimitKeys/* LIMIT_Keys/
           Set-Content -Encoding utf8 "LIMIT_Keys/ПРОЧТИ.txt" "LIMIT Ключи v$env:VER — только для владельца. Положите рядом limit_owner.key и запустите LimitKeys.exe."
@@ -141,7 +152,7 @@ jobs:
         run: |
           SETUP=""; [[ "$VER" != 0.* && -f "dist/LIMIT_Arena_Setup_v$VER.exe" ]] && SETUP="dist/LIMIT_Arena_Setup_v$VER.exe"
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest LIMIT_Arena_v$VER.zip LIMIT_Collector_v$VER.zip LIMIT_Screen_v$VER.zip LIMIT_Control_v$VER.zip LIMIT_Keys_v$VER.zip $SETUP \
+          gh release create latest LIMIT_Arena_v$VER.zip LIMIT_Collector_v$VER.zip LIMIT_Screen_v$VER.zip LIMIT_Control_v$VER.zip LIMIT_Portal_v$VER.zip LIMIT_Keys_v$VER.zip $SETUP \
             --title "LIMIT Арена v$VER" \
-            --notes "Версия $VER (коммит ${GITHUB_SHA::7}). Всё сразу — LIMIT_Arena. По отдельности: LIMIT_Collector — Сборщик (компьютер с Lynx), LIMIT_Screen — Экран (компьютер у табло), LIMIT_Arena_Setup (с v1.0) — установщик (выбрать, что ставить на этот компьютер; ярлыки и брандмауэр сами). LIMIT_Control — Контроллер (ноутбук оператора). LIMIT_Keys — генератор ключей, только для владельца. Source code не нужен. Инструкция — НАСТРОЙКА.txt." \
+            --notes "Версия $VER (коммит ${GITHUB_SHA::7}). Всё сразу — LIMIT_Arena. По отдельности: LIMIT_Collector — Сборщик (компьютер с Lynx), LIMIT_Screen — Экран (компьютер у табло), LIMIT_Arena_Setup (с v1.0) — установщик (выбрать, что ставить на этот компьютер; ярлыки и брандмауэр сами). LIMIT_Control — Контроллер (ноутбук оператора). LIMIT_Portal — только отправка Lynx на портал БФЛА (без экранов, без ключа LIMIT). LIMIT_Keys — генератор ключей, только для владельца. Source code не нужен. Инструкция — НАСТРОЙКА.txt." \
             --target "$GITHUB_SHA"

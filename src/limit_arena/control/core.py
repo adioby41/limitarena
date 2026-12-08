@@ -185,6 +185,7 @@ class ControlCore:
         while True:
             self._sync_connections()
             self._sync_collectors()
+            self._push_uplinks()
             await asyncio.sleep(0.5)
 
     # ---------- поиск перебором: если сеть не пропускает автопоиск (broadcast) ----------
@@ -552,6 +553,33 @@ class ControlCore:
                     st[k] = info[k]
             if addr not in self._tasks or self._tasks[addr].done():
                 self._tasks[addr] = asyncio.ensure_future(self._screen_loop(addr))
+
+    def _push_uplinks(self) -> None:
+        """«LIMIT Портал» (мини-Сборщики без экранов) — тоже получают ключ портала от Контроллера."""
+        if not self.portal_key or not self.listener:
+            return
+        from ..collector.portal import fingerprint
+        fp = fingerprint(self.portal_key)
+        busy = getattr(self, "_uplink_busy", set())
+        self._uplink_busy = busy
+        for m in self.listener.alive("uplink"):
+            url = f"ws://{m['ip']}:{m['port']}"
+            if m.get("pk") == fp or url in busy:
+                continue
+            busy.add(url)
+
+            async def push(url=url):
+                try:
+                    async with websockets.connect(url, open_timeout=3) as ws:
+                        await ws.send(json.dumps({"type": "portal_key", "key": self.portal_key}))
+                        await asyncio.sleep(0.3)
+                    log.info("ключ портала -> %s", url)
+                except Exception as e:
+                    log.debug("uplink %s: %s", url, e)
+                finally:
+                    await asyncio.sleep(10)
+                    busy.discard(url)
+            asyncio.ensure_future(push())
 
     def set_portal_key(self, key: str) -> None:
         """Новый ключ портала: сразу всем подключённым Сборщикам (и каждому новому при подключении)."""

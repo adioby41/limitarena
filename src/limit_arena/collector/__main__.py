@@ -131,7 +131,7 @@ def _setup_logging(home: Path) -> None:
 
 def lynx_ports() -> dict[int, tuple[str, int, str]]:
     """Порт -> (вид, номер сектора, канал): фотофиниш 2000/2030, секторы 1–15 — как в НАСТРОЙКА.txt."""
-    out = {2000: ("finish", 0, "results"), 2030: ("finish", 0, "timer")}
+    out = {2000: ("finish", 0, "results"), 2030: ("finish", 0, "timer"), 1957: ("reaction", 0, "reaction")}
     for n in range(1, 16):
         out[2000 + n] = ("field", n, "results")
         out[(2040 + n) if n >= 10 else (2020 + n)] = ("field", n, "timer")
@@ -164,36 +164,41 @@ async def detect(host: str = "127.0.0.1"):
 IDLE_SEC = 90          # Lynx пропал дольше — Сборщик снова ищет, кто подключится
 
 
-def auto_main(home: Path) -> None:
-    """Двойной щелчок: Сборщик сам понимает, кто подключился — FinishLynx или FieldLynx (и какой сектор).
-    Пропала связь дольше IDLE_SEC — снова ищет (можно пересадить ноутбук на другой сектор)."""
+def auto_main(home: Path, uplink: bool = False) -> None:
+    """Двойной щелчок: Сборщик сам понимает, кто подключился — FinishLynx, FieldLynx (и какой сектор) или ReacTime.
+    Пропала связь дольше IDLE_SEC — снова ищет (можно пересадить ноутбук на другой сектор).
+    uplink — «LIMIT Портал»: только отправка на портал БФЛА, без экранов и без ключа LIMIT."""
     from .app import Collector, Config, saved_name
     from ..licence import Guard
     from .. import __version__
     lg = logging.getLogger("collector")
-    lg.info("LIMIT Арена v%s · автопоиск FinishLynx / FieldLynx", __version__)
-    guard = Guard(home)
-    probe = Config(home=home, node="Сборщик", kind="field", ws_port=8092)
-    if not guard.check() and not wait_licence(guard, probe):
-        sys.exit(3)
+    lg.info("LIMIT %s v%s · автопоиск FinishLynx / FieldLynx / ReacTime", "Портал" if uplink else "Арена", __version__)
+    if not uplink:
+        guard = Guard(home)
+        probe = Config(home=home, node="Сборщик", kind="field", ws_port=8092)
+        if not guard.check() and not wait_licence(guard, probe):
+            sys.exit(3)
 
     async def cycle():
-        set_status("Ждёт подключения FinishLynx или FieldLynx…\nВ Lynx: табло limit (network, connect, 127.0.0.1) — см. НАСТРОЙКА.txt.")
+        set_status("Ждёт подключения FinishLynx, FieldLynx или ReacTime…\nВ Lynx: табло limit (network, connect, 127.0.0.1) — см. НАСТРОЙКА.txt.")
         kind, n, channel, reader, writer = await detect()
-        args = ["--type", "finish", "--node", "Фотофиниш"] if kind == "finish" else sector_args(n)
+        args = (["--type", "finish", "--node", "Фотофиниш"] if kind == "finish" else
+                ["--type", "reaction", "--node", "ReacTime", "--ws-port", "8099"] if kind == "reaction" else sector_args(n))
         a = _parser().parse_args(args)
         node = saved_name(home, a.ws_port) or a.node
-        lg.info("автопоиск: подключился %s", "FinishLynx" if kind == "finish" else f"FieldLynx, сектор {n}")
+        what = {"finish": "FinishLynx", "reaction": "ReacTime"}.get(kind, f"FieldLynx, сектор {n}")
+        lg.info("автопоиск: подключился %s", what)
         cfg = Config(home=home, node=node, kind=a.kind, results_port=a.results_port, timer_port=a.timer_port,
-                     listen=a.listen, ws_port=a.ws_port, sector=(n or None) if kind == "field" else None)
+                     listen=a.listen, ws_port=(0 if uplink else a.ws_port), sector=(n or None) if kind == "field" else None,
+                     uplink=uplink)
         _console_look(a, __version__)
         loop = asyncio.get_running_loop()
-        if await loop.run_in_executor(None, probe_collector, cfg.ws_port) is not None:
+        if not uplink and await loop.run_in_executor(None, probe_collector, cfg.ws_port) is not None:
             await loop.run_in_executor(None, ask_quit, cfg.ws_port)   # старый Сборщик этого порта — закрыть
             await asyncio.sleep(2.5)
         col = Collector(cfg)
         attach_portal(col, home)
-        set_status(f"{node}: подключён {'FinishLynx' if kind == 'finish' else 'FieldLynx'}. Работает.")
+        set_status(f"{node}: подключён {what}. Работает." + (" Только отправка на портал." if uplink else ""))
         run = asyncio.ensure_future(col.run())
         await asyncio.sleep(0.3)
         asyncio.ensure_future(col.adopt(channel, reader, writer))
