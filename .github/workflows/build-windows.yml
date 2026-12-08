@@ -125,10 +125,6 @@ jobs:
           Copy-Item -Recurse -Force dist/LimitKeys/* LIMIT_Keys/
           Set-Content -Encoding utf8 "LIMIT_Keys/ПРОЧТИ.txt" "LIMIT Ключи v$env:VER — только для владельца. Положите рядом limit_owner.key и запустите LimitKeys.exe."
           Compress-Archive -Path LIMIT_Keys -DestinationPath "LIMIT_Keys_v$env:VER.zip" -Force
-      - uses: actions/upload-artifact@v4
-        with:
-          name: LIMIT_Arena-windows
-          path: LIMIT_Arena
       - name: Publish release "latest"
         shell: bash
         env:

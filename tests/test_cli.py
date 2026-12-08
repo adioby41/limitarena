@@ -16,3 +16,13 @@ def test_port_busy_message(tmp_path):
     s.close()
     assert r.returncode == 2
     assert "уже занят" in r.stdout and "Traceback" not in r.stdout + r.stderr
+
+
+def test_collector_asks_finish_or_sector(tmp_path):
+    from limit_arena.collector.__main__ import choose
+    answers = iter(["2", "16", "11"])
+    args = choose(tmp_path, ask=lambda _: next(answers))
+    assert args == ["--type", "field", "--node", "Сектор 11", "--listen", "--results-port", "2011",
+                    "--timer-port", "2051", "--ws-port", "8111"]
+    assert choose(tmp_path, ask=lambda _: "")[3] == "Сектор 11"          # Enter — как в прошлый раз
+    assert choose(tmp_path, ask=lambda _: "1") == ["--type", "finish", "--node", "Фотофиниш"]

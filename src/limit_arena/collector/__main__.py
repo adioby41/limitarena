@@ -53,7 +53,70 @@ def _console_look(a, version: str) -> None:
         pass
 
 
+def sector_args(n: int) -> list[str]:
+    """Порты сектора N как в НАСТРОЙКА.txt: результаты 2000+N, таймер 2020+N (10-15: 2040+N), экраны 8100+N."""
+    tp = 2040 + n if n >= 10 else 2020 + n
+    return ["--type", "field", "--node", f"Сектор {n}", "--listen", "--results-port", str(2000 + n),
+            "--timer-port", str(tp), "--ws-port", str(8100 + n)]
+
+
+def choose(home: Path, ask=input) -> list[str]:
+    """Запуск без параметров (двойной щелчок): что собирать — фотофиниш или сектор и какой.
+    Выбор запоминается: Enter — как в прошлый раз."""
+    f = home / "collector_choice.json"
+    try:
+        last = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        last = {}
+    last_txt = "Фотофиниш" if last.get("kind") == "finish" else (f"Сектор {last['n']}" if last.get("n") else "")
+    print("\nLIMIT Арена — Сборщик. Что собираем?")
+    print("  1 — Фотофиниш (FinishLynx)")
+    print("  2 — Сектор (FieldLynx)")
+    if last_txt:
+        print(f"  Enter — как в прошлый раз: {last_txt}")
+    while True:
+        ch = ask("> ").strip()
+        if not ch and last_txt:
+            choice = last
+            break
+        if ch == "1":
+            choice = {"kind": "finish"}
+            break
+        if ch == "2":
+            while True:
+                n = ask("Номер сектора (1-15): ").strip()
+                if n.isdigit() and 1 <= int(n) <= 15:
+                    choice = {"kind": "field", "n": int(n)}
+                    break
+                print("Нужно число от 1 до 15.")
+            break
+        print("Введите 1 или 2.")
+    try:
+        f.write_text(json.dumps(choice), encoding="utf-8")
+    except OSError:
+        pass
+    if choice.get("kind") == "finish":
+        print("\nСборщик фотофиниша. Ждёт подключения FinishLynx.")
+        print("В FinishLynx ДВА новых табло, скрипт limit_arena_finish.lss, network (connect), 127.0.0.1, Юникод:")
+        print("  limit       порт 2000   Время работы: Выкл.       Результаты: Авто")
+        print("  limit_time  порт 2030   Время работы: Нормально   Результаты: Выкл.")
+        print("Не закрывайте это окно во время соревнований.\n")
+        return ["--type", "finish", "--node", "Фотофиниш"]
+    n = int(choice["n"])
+    args = sector_args(n)
+    print(f"\nСборщик, Сектор {n}. Ждёт подключения FieldLynx.")
+    print("В FieldLynx два НОВЫХ табло, режим network (connect), IP 127.0.0.1:")
+    print(f"  результаты  limit_arena_results.lss  порт {args[6]}")
+    print(f"  таймер      limit_arena_field.lss    порт {args[8]}")
+    print(f"Экраны подключаются к порту {args[10]} (Контроллер находит Сборщик сам).")
+    print("Не закрывайте это окно во время соревнований.\n")
+    return args
+
+
 def main(argv: list[str] | None = None) -> None:
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv:                                   # двойной щелчок по LimitCollector.exe — выбор
+        argv = choose(home_dir())
     p = argparse.ArgumentParser(prog="LimitCollector")
     p.add_argument("--node", default="Сектор 1", help="отображаемое имя узла")
     p.add_argument("--type", dest="kind", choices=["field", "finish"], default="field",
