@@ -15,6 +15,7 @@ Item {
     readonly property string res: view.result || ""
     readonly property bool foul: res === "X"
     readonly property bool pass: res === "-"
+    readonly property real markGap: 17 * u           // отметка высоты (O / ✕ / –) — дальше от правого края
     readonly property color timerColor: view.timerLow ? theme.yellow : theme.text
 
     // ---------- шапка ----------
@@ -111,14 +112,14 @@ Item {
                 Text { visible: w.isTimer; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                        text: vt.tt; color: w.timerColor; font.family: theme.font; font.pixelSize: vt.fs }
                 Rectangle { id: bigO; visible: w.isResult && view.lastMark === "O"
-                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            anchors.right: parent.right; anchors.rightMargin: w.markGap; anchors.verticalCenter: parent.verticalCenter
                             width: 54 * u; height: width; radius: width / 2; color: "transparent"
                             border.width: 9 * u; border.color: theme.accent }      // взята — лаймовое кольцо
                 XMark { id: bigX2; visible: w.isResult && view.lastMark === "X"
-                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        anchors.right: parent.right; anchors.rightMargin: w.markGap; anchors.verticalCenter: parent.verticalCenter
                         size: 56 * u; stroke: 9 * u; color: theme.red }
                 Rectangle { visible: w.isResult && view.lastMark === "-"
-                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            anchors.right: parent.right; anchors.rightMargin: w.markGap; anchors.verticalCenter: parent.verticalCenter
                             width: 50 * u; height: 9 * u; radius: 4 * u; color: theme.text2 }
             }
         }
