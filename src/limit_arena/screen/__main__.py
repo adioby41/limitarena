@@ -83,7 +83,10 @@ def main(argv: list[str] | None = None) -> None:
     except (OSError, ValueError):
         settings = {}
     host = socket.gethostname()
-    if settings.get("host") not in (None, host):
+    was = settings.get("host")
+    if was is None and " · " in str(settings.get("name", "")):
+        was = str(settings["name"]).split(" · ")[0]          # файл до v0.9.72: имя «ПК · режим»
+    if was not in (None, host):
         # папку Экрана скопировали с другого компьютера: свой id и своё имя, иначе экраны
         # сливаются в Контроллере в один (и имя чужого ноутбука)
         settings = {k: v for k, v in settings.items() if k in ("collector", "ruler", "preview_on_top")}

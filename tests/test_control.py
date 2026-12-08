@@ -197,3 +197,34 @@ def test_screen_switched_from_virtual_to_lan_collector_address():
     core._repair_collectors()
     core._repair_collectors()                              # второй раз не дёргает (раз в 30 с)
     assert sent == [("192.168.0.109:8094", {"cmd": "collector", "url": "ws://192.168.0.111:8101"})]
+
+
+def test_scan_finds_screen_and_collector_when_broadcast_is_blocked(monkeypatch):
+    import json as _json
+    import websockets
+    from limit_arena.net import discovery as d
+    from limit_arena.control.core import ControlCore
+
+    async def screen(ws):
+        await ws.send(_json.dumps({"type": "screen", "id": "x1", "name": "h-0"}))
+        await asyncio.sleep(0.5)
+
+    async def collector(ws):
+        await ws.send(_json.dumps({"type": "snapshot", "node": "Сектор 3", "kind": "field", "data": {}}))
+        await asyncio.sleep(0.5)
+
+    async def go():
+        s1 = await websockets.serve(screen, "127.0.0.1", 0)
+        s2 = await websockets.serve(collector, "127.0.0.1", 0)
+        p1, p2 = list(s1.sockets)[0].getsockname()[1], list(s2.sockets)[0].getsockname()[1]
+        monkeypatch.setattr(d, "local_ipv4", lambda: ["127.0.0.200"])
+        monkeypatch.setattr(d, "ip_rank", lambda ip: 0)
+        core = ControlCore(discovery_port=0)
+        core.SCAN_SCREEN_PORTS, core.SCAN_COLLECTOR_PORTS = (p1,), (p2,)
+        await core._scan_once()
+        s1.close(); s2.close()
+        return core, p1, p2
+
+    core, p1, p2 = asyncio.run(go())
+    assert f"127.0.0.1:{p1}" in core._wanted()
+    assert any(c["name"] == "Сектор 3" and c["url"] == f"ws://127.0.0.1:{p2}" for c in core.collectors())

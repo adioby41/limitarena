@@ -52,6 +52,8 @@ class ControlCore:
         self._ws: dict[str, object] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
         self.version = 0                          # растёт при любом изменении — окну пора перерисоваться
+        self.scanned_screens: dict[str, dict] = {}     # найдены перебором подсети (broadcast не дошёл)
+        self.scanned_collectors: dict[str, dict] = {}
         self.licence_code = ""                   # действующий ключ Контроллера — раздаётся экранам и Сборщикам
         self.locked = False                      # нет ключа: команды экранам не уходят (ставит окно Контроллера)
         self._thread: threading.Thread | None = None
@@ -140,10 +142,64 @@ class ControlCore:
             await self.listener.start()
         except OSError as e:
             log.warning("автопоиск недоступен (порт %d занят?): %s", self.listener.port, e)
+        asyncio.ensure_future(self._scan_loop())
         while True:
             self._sync_connections()
             self._sync_collectors()
             await asyncio.sleep(0.5)
+
+    # ---------- поиск перебором: если сеть не пропускает автопоиск (broadcast) ----------
+    SCAN_SCREEN_PORTS = (8094, 8100, 8101, 8102, 8103)
+    SCAN_COLLECTOR_PORTS = (8092,) + tuple(range(8101, 8116))
+
+    async def _scan_loop(self) -> None:
+        await asyncio.sleep(3)
+        while True:
+            try:
+                await self._scan_once()
+            except Exception:
+                log.exception("поиск по сети")
+            await asyncio.sleep(20)
+
+    async def _scan_once(self) -> None:
+        """Перебор своей подсети (x.x.x.1–254): открытый порт экрана или Сборщика — проверить, что это
+        LIMIT Арена, и добавить. Wi-Fi роутеры и брандмауэры часто глушат broadcast — так экраны
+        всё равно найдутся сами, без ввода IP."""
+        from ..net.discovery import ip_rank, local_ipv4
+        own = set(local_ipv4())
+        nets = {ip.rsplit(".", 1)[0] for ip in own if ip_rank(ip) == 0}
+        if not nets:
+            return
+        known = set(self._wanted()) | set(self.scanned_screens) | {c["url"] for c in self.collectors()}
+        ports = sorted(set(self.SCAN_SCREEN_PORTS) | set(self.SCAN_COLLECTOR_PORTS))
+        sem = asyncio.Semaphore(200)
+
+        async def probe(ip: str, port: int):
+            async with sem:
+                try:
+                    _, w = await asyncio.wait_for(asyncio.open_connection(ip, port), 0.6)
+                    w.close()
+                    return ip, port
+                except (OSError, asyncio.TimeoutError):
+                    return None
+
+        jobs = [probe(f"{n}.{h}", p) for n in nets for h in range(1, 255) for p in ports
+                if f"{n}.{h}" not in own and f"{n}.{h}:{p}" not in known and f"ws://{n}.{h}:{p}" not in known]
+        found = [r for r in await asyncio.gather(*jobs) if r]
+        for ip, port in found:
+            try:
+                async with websockets.connect(f"ws://{ip}:{port}", open_timeout=2, max_size=8 * 1024 * 1024) as ws:
+                    first = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            except Exception:
+                continue
+            if first.get("type") == "screen":
+                self.scanned_screens[f"{ip}:{port}"] = {"ip": ip, "port": port, "id": first.get("id"),
+                                                        "name": first.get("name") or f"{ip}:{port}"}
+                log.info("найден перебором: экран %s:%d (%s)", ip, port, first.get("name"))
+            elif first.get("type") in ("snapshot", "locked"):
+                self.scanned_collectors[f"ws://{ip}:{port}"] = {"name": first.get("node") or f"{ip}:{port}",
+                                                                "kind": first.get("kind", ""), "port": port}
+                log.info("найден перебором: Сборщик %s:%d (%s)", ip, port, first.get("node"))
 
     # ---------- Сборщики: каталог для таблиц ----------
     def _sync_collectors(self) -> None:
@@ -411,6 +467,8 @@ class ControlCore:
             out[f"{m['ip']}:{m['port']}"] = m
         for addr in self.manual:
             out.setdefault(addr, {"ip": addr.rsplit(":", 1)[0], "port": int(addr.rsplit(":", 1)[1])})
+        for addr, m in getattr(self, "scanned_screens", {}).items():
+            out.setdefault(addr, m)
         return out
 
     def _repair_collectors(self) -> None:
@@ -455,8 +513,12 @@ class ControlCore:
             k = (m.get("name", ""), m.get("port"))
             if k not in best or m.get("seen", 0) > best[k].get("seen", 0) + 3:
                 best[k] = m
-        return [{"name": m.get("name", ""), "kind": m.get("kind", ""), "url": f"ws://{m['ip']}:{m['port']}",
-                 "screens": m.get("screens", 0)} for m in sorted(best.values(), key=lambda m: str(m.get("name", "")))]
+        out = [{"name": m.get("name", ""), "kind": m.get("kind", ""), "url": f"ws://{m['ip']}:{m['port']}",
+                "screens": m.get("screens", 0)} for m in sorted(best.values(), key=lambda m: str(m.get("name", "")))]
+        for url, m in getattr(self, "scanned_collectors", {}).items():      # найденные перебором
+            if (m["name"], m["port"]) not in best and url not in {c["url"] for c in out}:
+                out.append({"name": m["name"], "kind": m["kind"], "url": url, "screens": 0})
+        return out
 
     async def _screen_loop(self, addr: str) -> None:
         url = f"ws://{addr}"
