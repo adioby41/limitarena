@@ -241,3 +241,24 @@ def test_media_on_several_screens_starts_at_same_moment():
     core.media_together(["a:1", "b:1"], "v.mp4")
     at = {a: m["at"] for a, m in sent}
     assert abs((at["b:1"] - at["a:1"]) - 5.0) < 1e-6 and sent[0][1]["cmd"] == "media"
+
+
+def test_screen_cards_reorder_is_remembered(tmp_path, monkeypatch):
+    from PySide6.QtCore import QCoreApplication, QSettings
+    app = QCoreApplication.instance() or QCoreApplication([])
+    QSettings.setDefaultFormat(QSettings.IniFormat)
+    QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(tmp_path))
+    from limit_arena.control.app import ControlBridge
+    from limit_arena.control.core import ControlCore
+    core = ControlCore(discovery_port=0)
+    for i, a in enumerate(("a:1", "b:1", "c:1")):
+        core.screens[a] = {"addr": a, "id": f"id{i}", "name": a, "online": True}
+    b = ControlBridge(core)
+    b._poll()
+    assert [x["addr"] for x in b._screens] == ["a:1", "b:1", "c:1"]
+    b.moveScreen("c:1", -1)
+    b.moveScreen("c:1", -1)
+    assert [x["addr"] for x in b._screens] == ["c:1", "a:1", "b:1"]
+    b2 = ControlBridge(core)                       # после перезапуска — тот же порядок
+    b2._poll()
+    assert [x["addr"] for x in b2._screens] == ["c:1", "a:1", "b:1"]

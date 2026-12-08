@@ -56,16 +56,48 @@ class ControlBridge(QObject):
         if key == self._seen:
             return
         self._seen = key
-        self._screens = [self._export(s) for s in self.core.snapshot()]
+        self._screens = self._sorted([self._export(s) for s in self.core.snapshot()])
         self._collectors = cols
         self._media = media
         self._catalog = self.core.catalog()
         self._recs = [{**r, "time": time.strftime("%H:%M", time.localtime(r["at"]))} for r in self.core.recs]
         self.changed.emit()
 
+    # ---------- порядок карточек (стрелки ◀ ▶ на карточке; запоминается) ----------
+    @staticmethod
+    def _okey(s: dict) -> str:
+        return str(s.get("id") or s.get("addr") or "")
+
+    def _order(self) -> list:
+        from PySide6.QtCore import QSettings
+        v = QSettings("LIMIT", "Controller").value("screen_order", [])
+        return [str(x) for x in (v if isinstance(v, list) else [v] if v else [])]
+
+    def _sorted(self, screens: list) -> list:
+        order = self._order()
+        pos = {k: i for i, k in enumerate(order)}
+        return sorted(screens, key=lambda x: (pos.get(x["okey"], len(order)), ))
+
+    @Slot(str, int)
+    def moveScreen(self, addr: str, delta: int) -> None:
+        """Сдвинуть карточку экрана влево (-1) или вправо (+1) среди показанных."""
+        from PySide6.QtCore import QSettings
+        keys = [x["okey"] for x in self._screens]
+        me = next((x["okey"] for x in self._screens if x["addr"] == addr), None)
+        if me is None:
+            return
+        i = keys.index(me)
+        j = max(0, min(len(keys) - 1, i + delta))
+        keys.insert(j, keys.pop(i))
+        rest = [k for k in self._order() if k not in keys]          # экраны, что сейчас не в сети, — не терять
+        QSettings("LIMIT", "Controller").setValue("screen_order", keys + rest)
+        self._screens = self._sorted(self._screens)
+        self.changed.emit()
+
     @staticmethod
     def _export(s: dict) -> dict:
-        return {"addr": s.get("addr", ""), "name": s.get("name") or s.get("addr", ""),
+        return {"addr": s.get("addr", ""), "okey": str(s.get("id") or s.get("addr") or ""),
+                "name": s.get("name") or s.get("addr", ""),
                 "online": bool(s.get("online")), "collector": s.get("collector", ""),
                 "connected": bool(s.get("connected")), "node": s.get("node", ""),
                 "kind": s.get("kind", ""), "mode": s.get("mode", ""),

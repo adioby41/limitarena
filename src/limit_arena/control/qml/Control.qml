@@ -899,6 +899,11 @@ Rectangle {
                                            text: card.s.connected ? (card.s.node || "") : "нет связи со Сборщиком"
                                            color: card.s.connected ? root.muted : "#FFB21A"; font.pixelSize: 12
                                            Layout.maximumWidth: 140; elide: Text.ElideRight }
+                                    // порядок карточек: влево / вправо (запоминается)
+                                    Pill { label: "◀"; height: 30; width: 34; visible: index > 0
+                                           onClicked: control.moveScreen(card.s.addr, -1) }
+                                    Pill { label: "▶"; height: 30; width: 34; visible: index < root.screens.length - 1
+                                           onClicked: control.moveScreen(card.s.addr, 1) }
                                     Pill { label: "⚙"; height: 30; active: card.showSettings
                                            // версия экрана не та, что у Контроллера, — ⚙ красная: обновите экран
                                            danger: !!card.s.version && typeof appVersion !== "undefined" && card.s.version !== appVersion
