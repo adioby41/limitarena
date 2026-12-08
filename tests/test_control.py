@@ -250,6 +250,7 @@ def test_screen_cards_reorder_is_remembered(tmp_path, monkeypatch):
     QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(tmp_path))
     from limit_arena.control.app import ControlBridge
     from limit_arena.control.core import ControlCore
+    QSettings("LIMIT", "Controller").remove("screen_order")
     core = ControlCore(discovery_port=0)
     for i, a in enumerate(("a:1", "b:1", "c:1")):
         core.screens[a] = {"addr": a, "id": f"id{i}", "name": a, "online": True}
@@ -262,3 +263,4 @@ def test_screen_cards_reorder_is_remembered(tmp_path, monkeypatch):
     b2 = ControlBridge(core)                       # после перезапуска — тот же порядок
     b2._poll()
     assert [x["addr"] for x in b2._screens] == ["c:1", "a:1", "b:1"]
+    QSettings("LIMIT", "Controller").remove("screen_order")
