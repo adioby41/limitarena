@@ -52,7 +52,8 @@ class ScreenApp:
                  control_port: int | None = None, ident=None, on_settings=None,
                  cache_dir=None, schedule_items=None, program=None,
                  profile: str = "", profiles: dict | None = None, pv_on_top: bool = True,
-                 licence=None, ruler: dict | None = None) -> None:
+                 licence=None, ruler: dict | None = None, flags: bool = True) -> None:
+        self.show_flags = flags                    # флаги/плашки команд рядом с фамилией
         self.ruler: dict = dict(ruler or {})       # линейка: records {вид: {mark, who, label}}, from, to, flip
         # ключ (licence.Guard): без действующего экран показывает только «нет ключа»; None — без проверки (тесты)
         self.licence = licence
@@ -249,8 +250,10 @@ class ScreenApp:
             if not self._lic_ok:
                 view = {"mode": "text", "text": f"LIMIT Арена — {self.licence.error.lower()}",
                         "connected": self.model.connected}
+        if not self.show_flags:                         # «Флаги команд» выключены в Контроллере
+            view = _no_flags(view)
         # Контроллеру — что показано сейчас (тот же кадр рисуется у него в предпросмотре)
-        self.client.status = {"locked": not self._lic_ok,
+        self.client.status = {"locked": not self._lic_ok, "flags": self.show_flags,
                               "ruler": {k: self.ruler.get(k) for k in ("from", "to", "from3", "to3", "flip", "bg")}
                               if self.layout == "ruler" else {},"view": view, "connected": self.model.connected, "node": self.model.node,
                               "kind": self.model.kind,
@@ -361,6 +364,9 @@ class ScreenApp:
                 if k in msg:
                     self.ruler[k] = msg[k]
             self.on_settings(ruler=self.ruler)
+        elif cmd == "flags":                   # флаги команд: показывать или нет
+            self.show_flags = bool(msg.get("show", True))
+            self.on_settings(flags=self.show_flags)
         elif cmd == "queue":                   # очередь: пауза / пропустить пункт
             op = msg.get("op")
             if op == "pause":
@@ -432,3 +438,13 @@ class ScreenApp:
         log.info("schedule %s: %s", it["at"], it["widget"])
         self.model.command(it["widget"], it.get("name") if it["widget"] == "media" else it.get("text", ""),
                            now=time.time())
+
+
+def _no_flags(v):
+    """Убрать флаги и плашки команд из вида (и из строк таблиц) — фамилиям больше места."""
+    if isinstance(v, dict):
+        return {k: ("" if k in ("flag", "flagLabel") else _no_flags(x)) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_no_flags(x) for x in v]
+    return v
+

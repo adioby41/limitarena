@@ -69,7 +69,7 @@ class ControlBridge(QObject):
                 "group": s.get("group", ""), "schedule": s.get("schedule") or [],
                 "program": s.get("program") or {"main": {"what": "live"}, "queue": [], "loop": False, "pos": -1},
                 "origin": s.get("origin", ""), "layout": s.get("layout", ""), "busy": bool(s.get("busy")), "qinfo": s.get("queue_info") or {"state": "none", "text": ""},
-                "ruler": s.get("ruler") or {},
+                "ruler": s.get("ruler") or {}, "flags": s.get("flags", True),
                 "version": s.get("version", "")}
 
     def get_screens(self):
@@ -299,6 +299,12 @@ class ControlBridge(QObject):
                 return None
         self.core.set_ruler(addr, {"from": num(lo), "to": num(hi), "from3": num(lo3), "to3": num(hi3),
                                    "flip": bool(flip), "bg": bg})
+
+    @Slot(str, bool)
+    def setFlags(self, target: str, show: bool) -> None:
+        """Флаги команд рядом с фамилией: экран, группа или все."""
+        for a in self._targets(target):
+            self.core.send(a, {"cmd": "flags", "show": bool(show)})
 
     @Slot(str, str)
     def queueOp(self, target: str, op: str) -> None:

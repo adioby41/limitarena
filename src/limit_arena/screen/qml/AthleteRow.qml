@@ -21,7 +21,7 @@ Item {
     Row {
         id: left
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 8 * r.u
+        spacing: 5 * r.u
         Rectangle {
             visible: r.place !== ""
             width: r.box * r.u; height: width
@@ -50,9 +50,9 @@ Item {
             text: r.surname
             family: r.theme.font
             size: r.fs * r.u
-            maxWidth: Math.max(10, r.width - left.x - (left.children[0].visible || left.children[1].visible ? (r.box + 8) * r.u : 0)
-                                  - (left.children[2].visible ? left.children[2].width + 8 * r.u : 0)
-                                  - (att.visible ? att.width + 8 * r.u : 0)
+            maxWidth: Math.max(10, r.width - left.x - (left.children[0].visible || left.children[1].visible ? (r.box + 5) * r.u : 0)
+                                  - (left.children[2].visible ? left.children[2].width + 5 * r.u : 0)
+                                  - (att.visible ? att.width + 6 * r.u : 0)
                                   - (rt.visible ? rt.width + 10 * r.u : 0))
         }
     }

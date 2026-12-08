@@ -174,7 +174,7 @@ class CollectorClient:
             self.inbox.put({"type": "_control", "cmd": "collector", "url": self.url})
             if self._ws is not None:
                 await self._ws.close()             # цикл переподключится уже к новому адресу
-        elif cmd in ("show", "name", "group", "schedule", "program", "profile", "resume", "intro", "licence", "queue", "ruler"):
+        elif cmd in ("show", "name", "group", "schedule", "program", "profile", "resume", "intro", "licence", "queue", "ruler", "flags"):
             self.inbox.put({"type": "_control", **msg})
 
     def _status_json(self) -> str:

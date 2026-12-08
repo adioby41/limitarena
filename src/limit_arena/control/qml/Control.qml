@@ -925,6 +925,11 @@ Rectangle {
                                                                 elide: Text.ElideRight }
                                         }
                                     }
+                                    RowLayout {
+                                        CheckBox { checked: card.s.flags !== false
+                                                   onToggled: control.setFlags(card.s.addr, checked) }
+                                        Text { text: "Флаги команд рядом с фамилией"; color: root.muted; font.pixelSize: 13 }
+                                    }
                                     // линейка вдоль ямы: метры у краёв ряда табло, направление, фон с разметкой
                                     ColumnLayout {
                                         id: rulerBox

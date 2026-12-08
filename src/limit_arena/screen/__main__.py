@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None) -> None:
     if was not in (None, host):
         # папку Экрана скопировали с другого компьютера: свой id и своё имя, иначе экраны
         # сливаются в Контроллере в один (и имя чужого ноутбука)
-        settings = {k: v for k, v in settings.items() if k in ("collector", "ruler", "preview_on_top")}
+        settings = {k: v for k, v in settings.items() if k in ("collector", "ruler", "preview_on_top", "flags")}
     if not settings.get("id"):
         settings["id"] = uuid.uuid4().hex[:12]
     settings["host"] = host
@@ -126,7 +126,7 @@ def main(argv: list[str] | None = None) -> None:
               on_settings=save, cache_dir=home / "cache", schedule_items=settings.get("schedule"),
               program=settings.get("program"), profile=settings.get("profile", ""),
               profiles=settings.get("profiles") or {}, pv_on_top=settings.get("preview_on_top", True),
-              licence=Guard(home), ruler=settings.get("ruler"))
+              licence=Guard(home), ruler=settings.get("ruler"), flags=settings.get("flags", True))
     sys.exit(app.exec())
 
 

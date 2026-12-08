@@ -1,7 +1,7 @@
 import QtQuick
 
-// Попытки на текущей высоте: ✕ — красный крест, O — зелёный круг (высота взята, дальше пусто),
-// лаймовый контур — текущая попытка, серый контур — оставшиеся.
+// Попытки на текущей высоте: ✕ — красный крест, O — лаймовое кольцо (высота взята, дальше пусто),
+// серый контур — текущая и оставшиеся попытки.
 Row {
     id: d
     property var theme
@@ -25,9 +25,9 @@ Row {
             Rectangle {
                 anchors.fill: parent; radius: width / 2
                 visible: modelData !== "X"
-                color: modelData === "O" ? d.theme.accent : (modelData === "-" ? d.theme.text : "transparent")
-                border.width: (modelData === "cur" || modelData === "rest") ? d.s / 6 : 0
-                border.color: modelData === "cur" ? d.theme.accent : d.theme.grey
+                color: modelData === "-" ? d.theme.text : "transparent"
+                border.width: modelData === "-" ? 0 : d.s / 6
+                border.color: modelData === "O" ? d.theme.accent : d.theme.grey
             }
             XMark { visible: modelData === "X"; anchors.centerIn: parent; size: d.s * 0.85; color: d.theme.red }
         }

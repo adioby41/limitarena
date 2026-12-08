@@ -47,3 +47,10 @@ def test_records_csv_loaded(tmp_path):
     (tmp_path / "records.csv").write_text("вид;рекорд;кто;подпись\r\n12;8.38;Корнелюк;Рекорд РБ\r\n", encoding="utf-8-sig")
     a = Athletes(tmp_path)
     assert a.records == {"12": {"mark": "8.38", "who": "Корнелюк", "label": "Рекорд РБ"}}
+
+
+def test_flags_off_removes_team_badges_everywhere():
+    from limit_arena.screen.app import _no_flags
+    v = {"mode": "field", "flag": "Br", "flagLabel": "БРЕ", "rows": [{"flag": "Mn", "flagLabel": "МИН", "name": "А"}]}
+    out = _no_flags(v)
+    assert out["flag"] == "" and out["flagLabel"] == "" and out["rows"][0] == {"flag": "", "flagLabel": "", "name": "А"}

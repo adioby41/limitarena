@@ -28,7 +28,7 @@ Item {
     // ---------- спортсмен ----------
     AthleteRow {
         id: ath
-        x: 4 * u; y: 34 * u; width: 328 * u              // место и попытка — к краям табло
+        x: 2 * u; y: 34 * u; width: 332 * u              // место и попытка — к краям табло, фамилии больше места
         theme: w.theme
         place: view.place ? String(view.place) : ""
         surname: view.surname || (view.name || "").toUpperCase()
@@ -101,7 +101,8 @@ Item {
                        text: vt.tt; color: w.timerColor; font.family: theme.font; font.pixelSize: vt.fs }
                 Rectangle { id: bigO; visible: w.isResult && view.lastMark === "O"
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                            width: 50 * u; height: width; radius: width / 2; color: theme.accent }
+                            width: 54 * u; height: width; radius: width / 2; color: "transparent"
+                            border.width: 9 * u; border.color: theme.accent }      // взята — лаймовое кольцо
                 XMark { id: bigX2; visible: w.isResult && view.lastMark === "X"
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                         size: 56 * u; stroke: 9 * u; color: theme.red }
