@@ -500,6 +500,10 @@ class ScreenApp:
             return
         self._sch_pending = None
         log.info("schedule %s: %s", it["at"], it["widget"])
+        if it["widget"] == "item":                         # таблица / слайдер по времени — на свои секунды
+            self.program.timed.append(it["item"])
+            self.model.command("live", "", now=time.time())
+            return
         self.model.command(it["widget"], it.get("name") if it["widget"] == "media" else it.get("text", ""),
                            now=time.time())
 

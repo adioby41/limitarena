@@ -101,3 +101,19 @@ def test_live_pauses_program_until_resume():
     p.paused = True
     p.set(items=[])                                     # сохранили программу — снова работает
     assert not p.paused and p.current(3, False, _render)[1] == "main"
+
+
+def test_plan_item_by_time_shows_for_its_seconds_then_queue():
+    """План: пункт со временем (таблица, слайдер) — из расписания, на свои секунды, раньше очереди."""
+    from limit_arena.screen.program import Program
+    from limit_arena.screen.schedule import clean
+    sch = clean([{"at": "14:30", "widget": "item", "item": {"what": "slider", "items": ["a.png"], "sec": 5}},
+                 {"at": "15:00", "widget": "item", "item": {"what": "nope"}}])
+    assert len(sch) == 1 and sch[0]["item"]["what"] == "slider"
+    p = Program(items=[{"what": "logo", "sec": 10}])
+    render = lambda it: {"mode": it["what"]}
+    assert p.current(0, False, render)[0]["mode"] == "logo"
+    p.timed.append(sch[0]["item"])
+    assert p.current(1, False, render)[0]["mode"] == "slider"
+    assert p.current(5.5, False, render)[0]["mode"] == "slider"
+    assert p.current(6.5, False, render)[0]["mode"] == "logo" and not p.timed

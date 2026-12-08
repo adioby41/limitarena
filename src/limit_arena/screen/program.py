@@ -53,6 +53,8 @@ class Program:
         self.pin: dict | None = None     # «показать сейчас» из Контроллера — до «Live»
         self.paused = False              # «Live» в Контроллере — программа на паузе, экран показывает live
         self.wait = ""                   # почему очередь стоит: busy (идёт вид) | pin (показано сейчас) | ""
+        self.timed: list[dict] = []      # пункты плана со временем (расписание): по одному, раньше очереди
+        self.timed_started = None
 
     def set(self, main=None, items=None, loop=None) -> None:
         if main is not None:
@@ -88,7 +90,20 @@ class Program:
             self.wait = "busy" if live_busy and not self.paused else ""
             if self.started is not None:          # пункт прерван — потом покажем его заново целиком
                 self.started = None
+            self.timed_started = None
             return None, "live"
+        while self.timed:                         # пункт плана со временем — сейчас, на свои секунды
+            it = self.timed[0]
+            v = render(it)
+            if v is None:
+                self.timed.pop(0)
+                continue
+            if self.timed_started is None:
+                self.timed_started = now
+            if now - self.timed_started < self._duration(it, v):
+                return v, "queue"
+            self.timed.pop(0)
+            self.timed_started = None
         for _ in range(len(self.queue) + 1):
             if self.pos >= len(self.queue):
                 break

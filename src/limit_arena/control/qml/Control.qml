@@ -211,8 +211,7 @@ Rectangle {
         openPlan(tab);
     }
     function openPlan(tab) {
-        if (tab === "tables") progPop.openTables(plan.target, plan.title);
-        else if (tab === "program") progPop.openFor(plan.target, plan.title, plan.prog);
+        if (tab === "tables" || tab === "program") progPop.openFor(plan.target, plan.title, plan.prog, plan.sched);
         else if (tab === "schedule") schedPop.openFor(plan.target, plan.title, plan.sched);
         else if (tab === "text") planText.openFor(plan.target, plan.title);
     }
@@ -502,7 +501,7 @@ Rectangle {
         }
     }
     // ---------- программа экрана: основной экран + очередь; таблицы для большого экрана ----------
-    ListModel { id: queueModel }      // строки: js (пункт JSON), title, sec
+    ListModel { id: queueModel }      // строки плана: js (пункт JSON), title, sec, at (ЧЧ:ММ — по времени; пусто — по порядку)
     Popup {
         id: progPop
         objectName: "progPop"
@@ -524,13 +523,21 @@ Rectangle {
         }
         function openTables(t, title) { openFor(t, title, null); tablesOnly = true; now = true; }
         function openIntro(t, title) { openTables(t, title); introMode = true; }
-        function openFor(t, title, prog) {
+        // один план: строки без времени — очередь по порядку, со временем — расписание (работает и без Контроллера)
+        function openFor(t, title, prog, sched) {
             target = t; progPop.title = title; now = false; tablesOnly = false; introMode = false;
             queueModel.clear();
             var p = prog || {};
             var q = p.queue || [];
             for (var i = 0; i < q.length; i++)
-                queueModel.append({ js: JSON.stringify(q[i]), title: titleFor(q[i]), sec: q[i].sec ? String(q[i].sec) : "" });
+                queueModel.append({ js: JSON.stringify(q[i]), title: titleFor(q[i]), sec: q[i].sec ? String(q[i].sec) : "", at: "" });
+            var sc = sched || [];
+            for (var j = 0; j < sc.length; j++) {
+                var e = sc[j];
+                var it = e.widget === "item" ? (e.item || {}) : (e.widget === "media" ? { what: "media", name: e.name }
+                         : (e.widget === "text" ? { what: "text", text: e.text } : { what: e.widget }));
+                queueModel.append({ js: JSON.stringify(it), title: titleFor(it), sec: it.sec ? String(it.sec) : "", at: e.at });
+            }
             var m = p.main || { what: "live" };
             mainWhat = m.what || "live"; mainName = m.name || ""; mainText = m.text || "";
             loop = !!p.loop;
@@ -539,7 +546,7 @@ Rectangle {
         function add(it) {
             if (introMode) { control.startIntro(target, JSON.stringify(it)); close(); return; }
             if (progPop.now) { control.showItem(target, JSON.stringify(it)); if (tablesOnly) close(); return; }
-            queueModel.append({ js: JSON.stringify(it), title: titleFor(it), sec: "" });
+            queueModel.append({ js: JSON.stringify(it), title: titleFor(it), sec: "", at: "" });
         }
         function mainItem() {
             if (mainWhat === "slider") return { what: "slider", items: root.images, sec: 6 };
@@ -548,14 +555,21 @@ Rectangle {
             return { what: mainWhat };
         }
         function save() {
-            var q = [];
+            var q = [], sc = [];
             for (var i = 0; i < queueModel.count; i++) {
                 var r = queueModel.get(i), it = JSON.parse(r.js);
                 var sec = parseFloat(r.sec);
                 if (sec > 0) it.sec = sec; else delete it.sec;
-                q.push(it);
+                var at = (r.at || "").trim().replace(".", ":");
+                if (!at) { q.push(it); continue; }
+                if (["live", "logo", "blank"].indexOf(it.what) >= 0) sc.push({ at: at, widget: it.what });
+                else if (it.what === "media") sc.push({ at: at, widget: "media", name: it.name });
+                else if (it.what === "text") sc.push({ at: at, widget: "text", text: it.text });
+                else sc.push({ at: at, widget: "item", item: it });
             }
             control.setProgram(target, JSON.stringify(mainItem()), JSON.stringify(q), loop);
+            if (target.indexOf("group:") === 0) control.scheduleGroup(target.substring(6), JSON.stringify(sc));
+            else control.setSchedule(target, JSON.stringify(sc));
             close();
         }
         anchors.centerIn: Overlay.overlay
@@ -567,21 +581,21 @@ Rectangle {
         GridLayout {
             anchors.fill: parent; columnSpacing: 20; rowSpacing: 14
             columns: progPop.narrow || progPop.tablesOnly ? 1 : 3
-            PlanTabs { visible: !progPop.introMode; cur: progPop.tablesOnly ? "tables" : "program"; host: progPop
-                       Layout.columnSpan: progPop.narrow || progPop.tablesOnly ? 1 : 3 }
             // ---- что можно вывести ----
             ColumnLayout {
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 3
                 Layout.preferredHeight: 3
                 clip: true
                 spacing: 10
-                Text { text: (progPop.introMode ? "ПРЕДСТАВЛЕНИЕ · " : (progPop.tablesOnly ? "ПОКАЗАТЬ СЕЙЧАС · " : "ПРОГРАММА · ")) + progPop.title
+                Text { text: (progPop.introMode ? "ПРЕДСТАВЛЕНИЕ · " : (progPop.tablesOnly ? "ПОКАЗАТЬ СЕЙЧАС · " : "ПЛАН · ")) + progPop.title
                        color: root.ecru; font.family: root.head; font.pixelSize: 20 }
                 Flow {
                     Layout.fillWidth: true
                     spacing: 8
-                    Pill { visible: !progPop.tablesOnly; label: "В очередь"; active: !progPop.now; onClicked: progPop.now = false }
-                    Pill { visible: !progPop.tablesOnly; label: "Показать сейчас"; active: progPop.now; onClicked: progPop.now = true }
+                    Pill { visible: !progPop.tablesOnly; label: "+ В план"; active: !progPop.now; onClicked: progPop.now = false }
+                    Pill { visible: !progPop.tablesOnly; label: "▶ Сейчас на экран"; active: progPop.now; onClicked: progPop.now = true }
+                    Text { visible: !progPop.tablesOnly; color: root.muted; font.pixelSize: 12; height: 34; verticalAlignment: Text.AlignVCenter
+                           text: progPop.now ? "нажатое сразу идёт на экран, до «Live»" : "нажатое добавляется в план справа" }
                     Text { visible: progPop.tablesOnly; color: root.muted; font.pixelSize: 13
                            text: progPop.introMode ? "Выберите забег или вид — сначала заставка, дальше спортсмены по кнопке «Следующий»."
                                                    : "Выберите — сразу на экран, до кнопки «Live». Очередь не меняется." }
@@ -660,9 +674,40 @@ Rectangle {
                 Layout.preferredHeight: 2
                 clip: true
                 spacing: 10
-                Text { text: "ОСНОВНОЙ ЭКРАН"; color: root.muted; font.family: root.head; font.pixelSize: 16 }
+                RowLayout {
+                    Text { text: "ПЛАН · " + queueModel.count; color: root.muted; font.family: root.head; font.pixelSize: 16 }
+                    Item { Layout.fillWidth: true }
+                    Pill { label: "По кругу"; active: progPop.loop; onClicked: progPop.loop = !progPop.loop }
+                }
                 Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 12
-                       text: "Включается, когда очередь закончилась или пуста. Забег, свежие результаты и стартовый, попытка в секторе всегда важнее очереди." }
+                       text: "Время пустое — по порядку. Время 14:30 — в это время (работает и без Контроллера). "
+                             + "Сек — сколько держать; пусто — таблица все страницы, остальное 12 с. Забег и попытка в секторе всегда важнее плана." }
+                ListView {
+                    id: planList
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    clip: true; spacing: 6
+                    model: queueModel
+                    delegate: RowLayout {
+                        id: qr
+                        readonly property int ri: index
+                        readonly property string rt: model.title
+                        readonly property string rs: model.sec
+                        readonly property string ra: model.at || ""
+                        width: ListView.view.width; spacing: 6
+                        Text { text: (qr.ri + 1) + "."; color: root.muted; font.pixelSize: 13; Layout.preferredWidth: 22 }
+                        Text { text: qr.rt; color: root.ecru; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideRight }
+                        Field { Layout.preferredWidth: 70; placeholderText: "время"; text: qr.ra
+                                onTextEdited: queueModel.setProperty(qr.ri, "at", text) }
+                        Field { Layout.preferredWidth: 56; placeholderText: "сек"; text: qr.rs
+                                onTextEdited: queueModel.setProperty(qr.ri, "sec", text) }
+                        Pill { label: "↑"; width: 40; onClicked: if (qr.ri > 0) queueModel.move(qr.ri, qr.ri - 1, 1) }
+                        Pill { label: "↓"; width: 40; onClicked: if (qr.ri < queueModel.count - 1) queueModel.move(qr.ri, qr.ri + 1, 1) }
+                        Pill { label: "✕"; width: 40; danger: true; onClicked: queueModel.remove(qr.ri) }
+                    }
+                }
+                Text { text: "КОГДА ПУСТО"; color: root.muted; font.family: root.head; font.pixelSize: 16 }
+                Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 12
+                       text: "Что показывать, когда в плане ничего нет и на стадионе ничего не идёт." }
                 RowLayout {
                     DarkCombo {
                         Layout.preferredWidth: 230
@@ -681,32 +726,6 @@ Rectangle {
                     Field { visible: progPop.mainWhat === "text"; Layout.fillWidth: true; text: progPop.mainText
                             placeholderText: "Текст"; onTextEdited: progPop.mainText = text }
                     Item { visible: progPop.mainWhat !== "media" && progPop.mainWhat !== "text"; Layout.fillWidth: true }
-                }
-                RowLayout {
-                    Text { text: "ОЧЕРЕДЬ · " + queueModel.count; color: root.muted; font.family: root.head; font.pixelSize: 16 }
-                    Item { Layout.fillWidth: true }
-                    Pill { label: "По кругу"; active: progPop.loop; onClicked: progPop.loop = !progPop.loop }
-                }
-                Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 12
-                       text: "Сек — сколько держать пункт; пусто — таблица все свои страницы (по 8 с), остальное 12 с." }
-                ListView {
-                    Layout.fillWidth: true; Layout.fillHeight: true
-                    clip: true; spacing: 6
-                    model: queueModel
-                    delegate: RowLayout {
-                        id: qr
-                        readonly property int ri: index
-                        readonly property string rt: model.title
-                        readonly property string rs: model.sec
-                        width: ListView.view.width; spacing: 6
-                        Text { text: (qr.ri + 1) + "."; color: root.muted; font.pixelSize: 13; Layout.preferredWidth: 22 }
-                        Text { text: qr.rt; color: root.ecru; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideRight }
-                        Field { Layout.preferredWidth: 60; placeholderText: "сек"; text: qr.rs
-                                onTextEdited: queueModel.setProperty(qr.ri, "sec", text) }
-                        Pill { label: "↑"; width: 40; onClicked: if (qr.ri > 0) queueModel.move(qr.ri, qr.ri - 1, 1) }
-                        Pill { label: "↓"; width: 40; onClicked: if (qr.ri < queueModel.count - 1) queueModel.move(qr.ri, qr.ri + 1, 1) }
-                        Pill { label: "✕"; width: 40; danger: true; onClicked: queueModel.remove(qr.ri) }
-                    }
                 }
                 RowLayout {
                     Pill { label: "Очистить"; danger: true; onClicked: queueModel.clear() }
