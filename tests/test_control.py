@@ -245,7 +245,8 @@ def test_media_on_several_screens_starts_at_same_moment():
 
 def test_screen_cards_reorder_is_remembered(tmp_path, monkeypatch):
     from PySide6.QtCore import QCoreApplication, QSettings
-    app = QCoreApplication.instance() or QCoreApplication([])
+    from PySide6.QtGui import QGuiApplication
+    app = QCoreApplication.instance() or QGuiApplication([])
     QSettings.setDefaultFormat(QSettings.IniFormat)
     QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(tmp_path))
     from limit_arena.control.app import ControlBridge
