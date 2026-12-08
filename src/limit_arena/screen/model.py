@@ -21,6 +21,7 @@ CLOCK_STALE_SEC = 1.0          # кадров нет дольше — часы �
 STOP_HOLD_SEC = 120.0          # остановившееся время держим на табло до результатов, но не дольше
 MAX_RACE_SEC = 3 * 3600       # дольше — не время забега (часы FinishLynx без нового старта)
 LONG_RACE_M = 1700            # длиннее — «погоня»: победитель, следующие по одному, внизу время забега
+RACE_START_SEC = 60.0         # часы забега должны пройти через 0…60 с, иначе это не старт
 WINNER_SEC = 10.0             # на длинных: карточка победителя столько секунд
 FINISH_SEC = 6.0               # после финиша: сначала карточка победителя забега, потом таблица
 YELLOW_SEC = 15                # ≤15 с на попытку — по правилам поднимается жёлтый флаг
@@ -139,6 +140,7 @@ class ScreenModel:
     clock_started_at: float = 0.0          # первый кадр идущего времени после паузы
     message_at: float = 0.0
     _winner_seen: dict = field(default_factory=dict)
+    _clock_ok: bool = False                       # видели старт часов с нуля
     card_at: float = 0.0
     profile: str = ""                      # мероприятие Сборщика   # забег -> когда появился победитель
     # команда Контроллера поверх live: winner / top3 / blank / text / logo (ТЗ п. 6.6, 6.10)
@@ -186,8 +188,16 @@ class ScreenModel:
             prev = d.get("timer") or {}
             if self.kind == "finish":
                 running_before = self._clock_running(prev, now)
+                sec = it.get("seconds")
+                # время забега видели с нуля (< 60 с) — это старт; часы, что крутятся непрерывно
+                # (не сброшены, тренировка на записях), забегом не считаются
+                if sec is not None and sec < RACE_START_SEC:
+                    self._clock_ok = True
+                elif it.get("pre_start") or (sec is not None and prev.get("seconds") is not None
+                                             and sec + 1 < prev["seconds"]):
+                    self._clock_ok = False         # сброс часов: ждём новый старт с нуля
                 d["timer"] = dict(it, received=now)
-                if not it.get("pre_start") and not it.get("stopped") and not running_before:
+                if self._clock_ok and not it.get("pre_start") and not it.get("stopped") and not running_before:
                     self.clock_started_at = now
                     self._winner_seen.clear()          # новый старт — победитель снова 10 с
             else:
@@ -488,6 +498,8 @@ class ScreenModel:
             return False                       # из снимка или без времени — не идёт
         if timer["seconds"] >= MAX_RACE_SEC:
             return False                       # «10:23:31» — часы Lynx идут с утра без старта, это не забег
+        if not self._clock_ok:
+            return False                       # «49:29» без старта с нуля — часы не сброшены, не забег
         return now - timer["received"] <= CLOCK_STALE_SEC
 
     def _finish_view(self, now: float) -> dict:

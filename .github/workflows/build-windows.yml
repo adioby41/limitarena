@@ -38,7 +38,7 @@ jobs:
           python -m pytest -q tests/test_control_qml.py
       - name: Build LimitCollector
         run: >
-          pyinstaller --noconfirm --clean --onedir --name LimitCollector --icon packaging/icons/collector.ico
+          pyinstaller --noconfirm --clean --onedir --name LimitCollector --windowed --icon packaging/icons/collector.ico
           --paths src packaging/collector_entry.py
       - name: Build LimitScreen
         run: >
@@ -74,9 +74,9 @@ jobs:
           Copy-Item lynx_scripts/*.lss $C/
           Copy-Item tools/limit_power.bat $C/
           Copy-Item tools/limit_power.bat $S/
-          Copy-Item packaging/kit/Сборщик*.bat $C/
-          Copy-Item packaging/kit/Экран*.bat, packaging/kit/Демо_экран*.bat $S/
-          Copy-Item packaging/kit/Контроллер.bat $K/
+          Copy-Item packaging/kit/Сборщик*.vbs $C/
+          Copy-Item packaging/kit/Экран*.vbs, packaging/kit/Демо_экран*.vbs $S/
+          Copy-Item packaging/kit/Контроллер.vbs $K/
           foreach ($d in $C, $S, $K) { Copy-Item packaging/kit/НАСТРОЙКА.txt $d/ }
           foreach ($d in "LIMIT_Arena", $C, $S, $K) { Set-Content -Encoding utf8 "$d/ВЕРСИЯ.txt" "LIMIT Арена v$env:VER" }
           Copy-Item packaging/kit/НАСТРОЙКА.txt LIMIT_Arena/

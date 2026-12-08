@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import sys
+import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -113,10 +114,106 @@ def choose(home: Path, ask=input) -> list[str]:
     return args
 
 
-def main(argv: list[str] | None = None) -> None:
-    argv = sys.argv[1:] if argv is None else argv
-    if not argv:                                   # двойной щелчок по LimitCollector.exe — выбор
-        argv = choose(home_dir())
+def _setup_logging(home: Path) -> None:
+    (home / "logs").mkdir(parents=True, exist_ok=True)
+    handlers = [RotatingFileHandler(home / "logs" / "collector.log", maxBytes=5_000_000, backupCount=3,
+                                    encoding="utf-8")]
+    if sys.stderr is not None:                       # без консоли (окно не открывается) — только файл
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                        handlers=handlers)
+
+
+def lynx_ports() -> dict[int, tuple[str, int, str]]:
+    """Порт -> (вид, номер сектора, канал): фотофиниш 2000/2030, секторы 1–15 — как в НАСТРОЙКА.txt."""
+    out = {2000: ("finish", 0, "results"), 2030: ("finish", 0, "timer")}
+    for n in range(1, 16):
+        out[2000 + n] = ("field", n, "results")
+        out[(2040 + n) if n >= 10 else (2020 + n)] = ("field", n, "timer")
+    return out
+
+
+async def detect(host: str = "127.0.0.1"):
+    """Ждать, кто подключится: FinishLynx (2000/2030) или FieldLynx любого сектора.
+    Возвращает (вид, сектор, канал, reader, writer) — подключение не рвётся, Сборщик берёт его себе."""
+    got: asyncio.Future = asyncio.get_running_loop().create_future()
+    servers = []
+    for port, info in lynx_ports().items():
+        async def handle(reader, writer, info=info):
+            if not got.done():
+                got.set_result((*info, reader, writer))
+            else:
+                writer.close()
+        try:
+            servers.append(await asyncio.start_server(handle, host, port))
+        except OSError:
+            pass                                    # порт занят (Сборщик этого сектора уже работает)
+    logging.getLogger("collector").info("автопоиск: жду FinishLynx или FieldLynx (портов: %d)", len(servers))
+    try:
+        return await got
+    finally:
+        for srv in servers:                          # новые не принимать; принятое подключение остаётся
+            srv.close()
+
+
+IDLE_SEC = 90          # Lynx пропал дольше — Сборщик снова ищет, кто подключится
+
+
+def auto_main(home: Path) -> None:
+    """Двойной щелчок: Сборщик сам понимает, кто подключился — FinishLynx или FieldLynx (и какой сектор).
+    Пропала связь дольше IDLE_SEC — снова ищет (можно пересадить ноутбук на другой сектор)."""
+    from .app import Collector, Config, saved_name
+    from ..licence import Guard
+    from .. import __version__
+    lg = logging.getLogger("collector")
+    lg.info("LIMIT Арена v%s · автопоиск FinishLynx / FieldLynx", __version__)
+    guard = Guard(home)
+    probe = Config(home=home, node="Сборщик", kind="field", ws_port=8092)
+    if not guard.check() and not wait_licence(guard, probe):
+        sys.exit(3)
+
+    async def cycle():
+        kind, n, channel, reader, writer = await detect()
+        args = ["--type", "finish", "--node", "Фотофиниш"] if kind == "finish" else sector_args(n)
+        a = _parser().parse_args(args)
+        node = saved_name(home, a.ws_port) or a.node
+        lg.info("автопоиск: подключился %s", "FinishLynx" if kind == "finish" else f"FieldLynx, сектор {n}")
+        cfg = Config(home=home, node=node, kind=a.kind, results_port=a.results_port, timer_port=a.timer_port,
+                     listen=a.listen, ws_port=a.ws_port)
+        _console_look(a, __version__)
+        loop = asyncio.get_running_loop()
+        if await loop.run_in_executor(None, probe_collector, cfg.ws_port) is not None:
+            await loop.run_in_executor(None, ask_quit, cfg.ws_port)   # старый Сборщик этого порта — закрыть
+            await asyncio.sleep(2.5)
+        col = Collector(cfg)
+        run = asyncio.ensure_future(col.run())
+        await asyncio.sleep(0.3)
+        asyncio.ensure_future(col.adopt(channel, reader, writer))
+        last = time.time()
+        while not run.done():
+            await asyncio.sleep(3)
+            if any(c.connected for c in col.channels.values()):
+                last = time.time()
+            elif time.time() - last > IDLE_SEC:
+                lg.info("автопоиск: Lynx нет %d с — ищу снова", IDLE_SEC)
+                run.cancel()
+        try:
+            await run
+        except asyncio.CancelledError:
+            pass
+        col.store.close()
+
+    while True:
+        try:
+            asyncio.run(cycle())
+        except KeyboardInterrupt:
+            return
+        except OSError as e:
+            lg.error("автопоиск: %s", e)
+            time.sleep(5)
+
+
+def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="LimitCollector")
     p.add_argument("--node", default="Сектор 1", help="отображаемое имя узла")
     p.add_argument("--type", dest="kind", choices=["field", "finish"], default="field",
@@ -133,15 +230,18 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--replay", default=None, help="файл.raw|.bin[:скорость]")
     p.add_argument("--loop", action="store_true")
     p.add_argument("--demo", action="store_true")
-    a = p.parse_args(argv)
+    return p
 
+
+def main(argv: list[str] | None = None) -> None:
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv or argv in (["--auto"],):            # двойной щелчок по LimitCollector.exe — автопоиск
+        home = home_dir()
+        _setup_logging(home)
+        return auto_main(home)
+    a = _parser().parse_args(argv)
     home = a.home or home_dir()
-    (home / "logs").mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-                        handlers=[RotatingFileHandler(home / "logs" / "collector.log",
-                                                      maxBytes=5_000_000, backupCount=3,
-                                                      encoding="utf-8"),
-                                  logging.StreamHandler()])
+    _setup_logging(home)
     from .. import __version__
     logging.getLogger("collector").info("LIMIT Арена v%s", __version__)
     _console_look(a, __version__)

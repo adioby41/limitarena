@@ -831,7 +831,7 @@ Rectangle {
                         visible: root.screens.length === 0
                         width: 700
                         color: root.muted; font.pixelSize: 16; wrapMode: Text.WordWrap
-                        text: "Экранов пока нет. Запустите на ноутбуке экрана «Экран.bat» — он появится здесь сам "
+                        text: "Экранов пока нет. Запустите на ноутбуке экрана «Экран.vbs» — он появится здесь сам "
                               + "через пару секунд. Если сеть не пропускает автопоиск, введите IP экрана сверху."
                     }
                     // модель — число экранов, а не сам список: при каждом обновлении состояния
@@ -1024,7 +1024,7 @@ Rectangle {
                                     Column {
                                         spacing: 6
                                         Pill { width: 200; label: "Таблицы…"; onClicked: { morePop.close(); progPop.openTables(card.s.addr, card.s.name) } }
-                                        Pill { width: 200; label: "Представление…"; onClicked: { morePop.close(); progPop.openIntro(card.s.addr, card.s.name) } }
+                                        // «Представление…» — позже (реализация остаётся в коде)
                                         Pill { width: 200
                                                label: "Программа" + ((card.s.program && card.s.program.queue.length) ? " · " + card.s.program.queue.length : "") + "…"
                                                onClicked: { morePop.close(); progPop.openFor(card.s.addr, card.s.name, card.s.program) } }

@@ -69,6 +69,7 @@ class Channel:
 class Collector:
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg
+        self._servers: list = []                 # слушающие порты Lynx — закрыть при выходе
         self.data_dir = cfg.home / "data"
         self.raw_dir = cfg.home / "logs" / "raw"
         removed = cleanup_old([self.data_dir, self.raw_dir], cfg.keep_days)
@@ -299,7 +300,15 @@ class Collector:
             log.info("%s: Lynx connected from %s", channel, writer.get_extra_info("peername"))
             await self._pump(channel, reader)
             writer.close()
-        return await asyncio.start_server(handle, self.cfg.host, port)
+        srv = await asyncio.start_server(handle, self.cfg.host, port)
+        self._servers.append(srv)
+        return srv
+
+    async def adopt(self, channel: str, reader, writer) -> None:
+        """Подключение Lynx, принятое при автопоиске, — сразу в работу (без переподключения)."""
+        log.info("%s: Lynx connected (автопоиск)", channel)
+        await self._pump(channel, reader)
+        writer.close()
 
     async def replay(self, path: Path, speed: float = 1.0, loop: bool = False) -> None:
         channel = channel_of(path)
@@ -339,7 +348,7 @@ class Collector:
                     "и его Settings... (Auto Display / Output Athlete Timer).")
         return ("Проверьте: 1) не подключена ли к этому порту другая программа (Табло/ResulTV, "
                 "портал) — Lynx может отдавать данные только первому; 2) у табло включены "
-                "Auto Display и статус «Отображает». Надёжнее режим connect (Сборщик_сектор.bat).")
+                "Auto Display и статус «Отображает». Надёжнее режим connect (Сборщик.vbs).")
 
     async def watch(self, every: float = 15.0, silent_after: float = 30.0) -> None:
         """Раз в 15 сек — короткий статус в окне; предупреждение, если Lynx
@@ -412,6 +421,8 @@ class Collector:
             await asyncio.gather(*tasks)
         finally:
             server.close()
+            for srv in self._servers:                  # порты Lynx — освободить (автопоиск ищет заново)
+                srv.close()
 
 
 NAMES_FILE = "collector_names.json"
