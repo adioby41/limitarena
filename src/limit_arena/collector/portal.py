@@ -52,6 +52,19 @@ def save_key(home: Path, key: str) -> None:
     (home / "portal.key").write_text(key.strip() + "\n", encoding="utf-8")
 
 
+def fingerprint(key: str) -> str:
+    """Отпечаток ключа для объявлений в сети (сам ключ не объявляется)."""
+    import hashlib
+    return hashlib.sha256(key.strip().encode()).hexdigest()[:12] if key.strip() else ""
+
+
+def key_time(home: Path) -> float:
+    try:
+        return (home / "portal.key").stat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def session_id(home: Path) -> str:
     f = home / "portal.session"
     try:
@@ -164,6 +177,7 @@ class PortalLink:
         self.home, self.key, self.node, self.url, self.app = home, key.strip(), node, url, app
         self.channels = list(channels)
         self.session = session_id(home)
+        self.key_at = key_time(home) if self.key else 0.0   # когда ключ задан — новее побеждает в сети
         self.outbox = Outbox(home / "data" / "portal_outbox.db")
         self.insecure_for_tests = insecure_for_tests
         self.state = "connecting" if self.key else "off"   # off | connecting | live | down | error
@@ -215,9 +229,10 @@ class PortalLink:
         return {"state": self.state, "text": text, "level": level, "queue": q, "overflow": self.overflow,
                 "competition": self.competition, "key": mask(self.key), "channels": self.stats}
 
-    def set_key(self, key: str) -> None:
+    def set_key(self, key: str, at: float | None = None) -> None:
         self.key = key.strip()
         save_key(self.home, self.key)
+        self.key_at = at or time.time()
         self.state, self.message = ("connecting", "") if self.key else ("off", "выключено: нет ключа портала")
         log.info("портал: новый ключ %s", mask(self.key))
         self._wake.set()

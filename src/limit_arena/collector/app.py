@@ -272,6 +272,10 @@ class Collector:
                         self.store.close()
                         import os
                         asyncio.get_running_loop().call_later(0.2, os._exit, 0)
+                elif msg.get("type") == "portal_key_req":   # другой Сборщик без ключа (нет Контроллера)
+                    if self.portal is not None and self.portal.key:
+                        await ws.send(json.dumps({"type": "portal_key", "key": self.portal.key,
+                                                  "at": self.portal.key_at}))
                 elif msg.get("type") == "portal_key":       # Контроллер раздаёт ключ портала соревнования
                     k = str(msg.get("key") or "").strip()
                     if self.portal is not None and k and k != self.portal.key and len(k) < 200:
@@ -298,6 +302,46 @@ class Collector:
                 "channels": {n: {"connected": c.connected, "frames": c.frames,
                                  "encoding": c.parser.encoding} for n, c in self.channels.items()},
                 "db": self.store.counts(), "clients": len(self.clients)}
+
+    # ---------- ключ портала без Контроллера: от соседних Сборщиков ----------
+    async def _portal_peers(self, every: float = 10.0) -> None:
+        """Ключ ввели в окне одного Сборщика — остальные в сети берут его сами (новее — побеждает).
+        Запасной путь, когда Контроллера нет; с Контроллером ключ приходит от него."""
+        from ..net.discovery import Listener
+        lst = Listener()
+        try:
+            await lst.start()
+        except OSError:
+            log.info("портал: соседние Сборщики не слышны (порт обнаружения занят)")
+            return
+        me = f"{self._install_id()}:{self.cfg.ws_port}"
+        try:
+            while True:
+                await asyncio.sleep(every)
+                p = self.portal
+                for m in lst.alive("collector"):
+                    if m.get("id") == me or not m.get("pk") or m.get("pk") == portal_fp(p):
+                        continue
+                    if float(m.get("pkt") or 0) <= p.key_at:
+                        continue
+                    try:
+                        async with websockets.connect(f"ws://{m['ip']}:{m['port']}", open_timeout=3) as ws:
+                            await ws.send(json.dumps({"type": "portal_key_req"}))
+                            for _ in range(5):
+                                r = json.loads(await asyncio.wait_for(ws.recv(), 3))
+                                if r.get("type") == "portal_key":
+                                    break
+                            k = str(r.get("key") or "").strip()
+                    except Exception as e:
+                        log.debug("портал: ключ от %s не получен: %r", m.get("name"), e)
+                        continue
+                    from .portal import fingerprint
+                    if k and fingerprint(k) == m.get("pk"):
+                        p.set_key(k, at=float(r.get("at") or m.get("pkt") or 0) or None)
+                        log.info("портал: ключ получен от Сборщика «%s»", m.get("name", ""))
+                        break
+        finally:
+            lst.close()
 
     # ---------- источники ----------
     async def _connect_loop(self, channel: str, port: int) -> None:
@@ -431,6 +475,8 @@ class Collector:
         tasks = [self.watch(), self._journal_tick()]
         if self.portal is not None:
             tasks.append(self.portal.run())
+            if self.cfg.announce:
+                tasks.append(self._portal_peers())
         if self.cfg.announce:
             from ..net.discovery import announce_forever
             tasks.append(announce_forever(lambda: {
@@ -438,7 +484,8 @@ class Collector:
                 "kind": self.cfg.kind, "port": self.cfg.ws_port, "screens": len(self.clients),
                 "profile": self.profile, "version": _ver(),
                 "portal": ({k: v for k, v in self.portal.status().items() if k in ("state", "text", "level", "queue")}
-                           if self.portal is not None else {})}))
+                           if self.portal is not None else {}),
+                "pk": portal_fp(self.portal), "pkt": (self.portal.key_at if self.portal is not None else 0)}))
         if replay:
             tasks.append(self.replay(replay, speed, loop))
         elif demo and self.cfg.kind != "reaction":
@@ -463,6 +510,11 @@ class Collector:
             server.close()
             for srv in self._servers:                  # порты Lynx — освободить (автопоиск ищет заново)
                 srv.close()
+
+
+def portal_fp(link) -> str:
+    from .portal import fingerprint
+    return fingerprint(link.key) if link is not None else ""
 
 
 NAMES_FILE = "collector_names.json"

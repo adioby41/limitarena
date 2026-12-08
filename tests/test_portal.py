@@ -204,3 +204,33 @@ def test_controller_hands_portal_key_to_collector(tmp_path):
         srv.close()
         col.store.close()
     asyncio.run(go())
+
+
+def test_collectors_share_key_without_controller(tmp_path, monkeypatch):
+    """Нет Контроллера: ключ ввели в одном Сборщике — второй берёт его сам по объявлению в сети."""
+    async def go():
+        import websockets
+        a_home, b_home = tmp_path / "a", tmp_path / "b"
+        a = Collector(Config(home=a_home, kind="finish", raw=False, announce=False))
+        P.save_key(a_home, KEY)
+        a.portal = P.PortalLink(a_home, KEY, "Фотофиниш", a.portal_channels(), url="ws://127.0.0.1:1/", insecure_for_tests=True)
+        srv = await websockets.serve(a._ws_handler, "127.0.0.1", 0)
+        port = list(srv.sockets)[0].getsockname()[1]
+        b = Collector(Config(home=b_home, kind="field", sector=2, raw=False, announce=False))
+        b.portal = P.PortalLink(b_home, "", "Сектор 2", b.portal_channels(), url="ws://127.0.0.1:1/", insecure_for_tests=True)
+
+        class FakeListener:
+            async def start(self): pass
+            def close(self): pass
+            def alive(self, role):
+                return [{"id": "a:1", "name": "Фотофиниш", "ip": "127.0.0.1", "port": port,
+                         "pk": P.fingerprint(KEY), "pkt": a.portal.key_at}]
+        import limit_arena.net.discovery as D
+        monkeypatch.setattr(D, "Listener", FakeListener)
+        t = asyncio.ensure_future(b._portal_peers(every=0.1))
+        await until(lambda: b.portal.key == KEY)
+        t.cancel()
+        srv.close()
+        assert P.load_key(b_home) == KEY
+        a.store.close(); b.store.close()
+    asyncio.run(go())
