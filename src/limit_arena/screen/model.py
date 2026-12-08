@@ -69,6 +69,23 @@ def flag_key(team: str | None) -> str:
     return FLAG_KEYS.get(first, FLAG_KEYS.get(t.lower(), ""))
 
 
+_NO_TEAM = {"unattached", "independent", "лично", "без команды", "н/к", "-"}
+
+
+def flag_label(team: str | None, key: str) -> str:
+    """Подпись плашки: известная область/страна — её сокращение; иначе команда коротко
+    («BLR» как есть, «NIKE» -> «NIK», «University of Texas» -> «UNI»). Без команды — пусто."""
+    if key:
+        return FLAG_LABELS.get(key, key)
+    t = (team or "").strip()
+    if not t or t.lower() in _NO_TEAM:
+        return ""
+    if len(t) <= 4 and " " not in t:
+        return t.upper()
+    word = re.split(r"[\s\-.,]+", t)[0]
+    return word[:3].upper()
+
+
 def split_name(name: str | None) -> tuple[str, str]:
     """Lynx шлёт «Имя Фамилия» -> («ФАМИЛИЯ», «И.»). Двойная фамилия через дефис — одно слово."""
     parts = (name or "").split()
@@ -308,7 +325,7 @@ class ScreenModel:
             sur, ini = split_name(a["name"])
             fk = flag_key(a["team"])
             rows.append({"place": str(a["place"]), "surname": sur, "initial": ini, "flag": fk,
-                         "flagLabel": FLAG_LABELS.get(fk, fk), "result": a["best"]})
+                         "flagLabel": flag_label(a["team"], fk), "result": a["best"]})
         return event_title(ev.get("name", "")), rows
 
     def field_ranking(self, ev_no, rnd, vertical: bool) -> list[dict]:
@@ -472,7 +489,7 @@ class ScreenModel:
         }
         v["surname"], v["initial"] = split_name(v["name"])
         v["flag"] = flag_key(v["team"])
-        v["flagLabel"] = FLAG_LABELS.get(v["flag"], v["flag"])
+        v["flagLabel"] = flag_label(v["team"], v["flag"])
         if subtype == "jump_v":
             rows = sorted((r for r in d["vertical"] if r["event_no"] == key[0]
                            and r["round"] == key[1] and r["bib"] == card["bib"]),
@@ -577,7 +594,7 @@ class ScreenModel:
         for r in rows:
             r["surname"], r["initial"] = split_name(r["name"])
             r["flag"] = flag_key(r["team"])
-            r["flagLabel"] = FLAG_LABELS.get(r["flag"], r["flag"])
+            r["flagLabel"] = flag_label(r["team"], r["flag"])
 
         def order(r):
             if r["status"]:

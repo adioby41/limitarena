@@ -33,7 +33,7 @@ Item {
         Rectangle { x: 0; y: 10 * t.v; width: 12 * t.v; height: 92 * t.v; color: theme.accent }
         Text {
             id: ttl
-            x: 36 * t.v; y: 0; width: parent.width - 36 * t.v - pg.width - 30 * t.v
+            x: 36 * t.v; y: 0; width: parent.width - 36 * t.v - (clk.visible ? clk.width : pg.width) - 30 * t.v
             text: (view.title || "").toUpperCase()
             color: theme.text; font.family: theme.font; font.pixelSize: 86 * t.v
             fontSizeMode: Text.HorizontalFit; minimumPixelSize: 40 * t.v; elide: Text.ElideRight
@@ -43,9 +43,17 @@ Item {
             text: view.subtitle || ""
             color: theme.text2; font.family: theme.font; font.pixelSize: 40 * t.v; elide: Text.ElideRight
         }
+        Text {                                       // бегущее время забега — крупно справа в шапке
+            id: clk
+            visible: !!view.clock
+            anchors.right: parent.right; y: -6 * t.v
+            text: view.clock || ""
+            color: view.clockStopped ? theme.text : theme.accent
+            font.family: theme.font; font.pixelSize: 110 * t.v
+        }
         Text {
             id: pg
-            visible: t.pages > 1
+            visible: t.pages > 1 && !clk.visible
             anchors.right: parent.right; y: 18 * t.v
             text: (t.page + 1) + " / " + t.pages
             color: theme.text2; font.family: theme.font; font.pixelSize: 52 * t.v

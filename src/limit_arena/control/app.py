@@ -442,6 +442,7 @@ class ControlBridge(QObject):
             return
         self.core.sizes[self._okey(st)] = size
         QSettings("LIMIT", "Controller").setValue("screen_sizes", json.dumps(self.core.sizes))
+        self.core.send(addr, {"cmd": "size", "size": size})        # экран сразу переходит на свои шаблоны
         self._seen = None
         self._poll()
         self.changed.emit()

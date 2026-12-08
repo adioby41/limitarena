@@ -52,8 +52,9 @@ class ScreenApp:
                  control_port: int | None = None, ident=None, on_settings=None,
                  cache_dir=None, schedule_items=None, program=None,
                  profile: str = "", profiles: dict | None = None, pv_on_top: bool = True,
-                 licence=None, ruler: dict | None = None, flags: bool = True) -> None:
+                 licence=None, ruler: dict | None = None, flags: bool = True, size: str = "") -> None:
         self.show_flags = flags                    # флаги/плашки команд рядом с фамилией
+        self.size = size                           # тип из Контроллера: big — большие шаблоны (таблицы на весь экран)
         self.ruler: dict = dict(ruler or {})       # линейка: records {вид: {mark, who, label}}, from, to, flip
         # ключ (licence.Guard): без действующего экран показывает только «нет ключа»; None — без проверки (тесты)
         self.licence = licence
@@ -258,8 +259,8 @@ class ScreenApp:
                 from .tables import ruler_view
                 rv = ruler_view(self.model, self.ruler.get("records"), self.ruler)
                 view = {**rv, "connected": self.model.connected}
-            elif self.layout == "big" and view.get("mode") in ("start", "results"):
-                big = self._big_heat()                 # большой экран: забег целиком таблицей
+            elif self._is_big() and view.get("mode") in ("start", "results", "clock", "finish", "chase", "field"):
+                big = self._big_live(view)             # большой экран: забег / сектор целиком таблицей
                 if big is not None:
                     view = {**big, "connected": self.model.connected}
         if self.licence is not None:
@@ -274,7 +275,7 @@ class ScreenApp:
         # не добавлен в Контроллер — на заставке крупно свой адрес (ввести в Контроллере вручную)
         view = dict(view, controlled=bool(self.client._controllers), ip=self._my_addr())
         # Контроллеру — что показано сейчас (тот же кадр рисуется у него в предпросмотре)
-        self.client.status = {"locked": not self._lic_ok, "flags": self.show_flags,
+        self.client.status = {"locked": not self._lic_ok, "flags": self.show_flags, "size": self.size,
                               "ruler": {k: self.ruler.get(k) for k in ("from", "to", "from3", "to3", "flip", "bg")}
                               if self.layout == "ruler" else {},"view": view, "connected": self.model.connected, "node": self.model.node,
                               "kind": self.model.kind,
@@ -359,12 +360,40 @@ class ScreenApp:
         return {"mode": "table", "title": lst["title"], "subtitle": (lst["subtitle"] + " · Участники").strip(" ·"),
                 "columns": cols, "rows": rows}
 
+    def _is_big(self) -> bool:
+        return self.size == "big" or (self.layout == "big" and self.size != "small")
+
     def _big_heat(self) -> dict | None:
         cur = (self.model.data or {}).get("current") or {}
         k = cur.get("key")
         if not k:
             return None
         return self._tables.heat_table(self.model, k[0], k[1], k[2])
+
+    def _big_live(self, view: dict) -> dict | None:
+        """Большой экран: живой забег — таблица забега (+ бегущее время в шапке), сектор — таблица вида
+        (+ кто сейчас в секторе)."""
+        mode = view.get("mode")
+        if mode == "field":
+            card = (self.model.data or {}).get("card") or {}
+            k = card.get("key")
+            t = self._tables.field_table(self.model, k[0], k[1]) if k else None
+            if t is None:
+                return None
+            now = view.get("surname") or ""
+            if now:
+                what = f"попытка {view['attempt']}" if view.get("attempt") else ""
+                if view.get("height"):
+                    what = f"высота {view['height']}"
+                res = view.get("result") or ""
+                t = dict(t, subtitle=f"Сейчас: {now}" + (f" · {what}" if what else "") + (f" · {res}" if res else ""))
+            return t
+        t = self._big_heat()
+        if t is None:
+            return None
+        if mode in ("clock", "chase") and view.get("clockText"):
+            t = dict(t, clock=view["clockText"], clockStopped=bool(view.get("clockStopped")))
+        return t
 
     # ---------- команды Контроллера ----------
     def _control(self, msg: dict) -> None:
@@ -395,6 +424,9 @@ class ScreenApp:
                 if k in msg:
                     self.ruler[k] = msg[k]
             self.on_settings(ruler=self.ruler)
+        elif cmd == "size":                    # тип экрана из Контроллера: big | small
+            self.size = str(msg.get("size") or "")
+            self.on_settings(size=self.size)
         elif cmd == "flags":                   # флаги команд: показывать или нет
             self.show_flags = bool(msg.get("show", True))
             self.on_settings(flags=self.show_flags)

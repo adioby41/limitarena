@@ -648,6 +648,9 @@ class ControlCore:
                             st = self.screens.setdefault(addr, {"addr": addr})
                             if self.show_flags is not None and msg.get("flags", True) != self.show_flags:
                                 await ws.send(json.dumps({"cmd": "flags", "show": self.show_flags}))
+                            want = self.sizes.get(str(msg.get("id") or st.get("id") or addr))
+                            if want and msg.get("size", want) != want:   # тип из Контроллера — экрану (после перезапуска тоже)
+                                await ws.send(json.dumps({"cmd": "size", "size": want}))
                             if msg.get("group") in LEGACY_GROUPS:  # тип экрана теперь отдельно — старую группу снять
                                 msg["group"] = ""
                                 await ws.send(json.dumps({"cmd": "group", "group": ""}))
