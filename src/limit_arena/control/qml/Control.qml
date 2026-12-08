@@ -1229,21 +1229,26 @@ Rectangle {
         property string title: ""
         function openFor(t, ttl) { target = t; title = ttl; cdErr.text = ""; open() }
         anchors.centerIn: Overlay.overlay
-        width: 480; modal: true; padding: 18
+        width: Math.min(root.width - 40, 600); modal: true; padding: 20
         background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
         ColumnLayout {
-            anchors.fill: parent; spacing: 10
-            Text { text: "ОТСЧЁТ ДО НАЧАЛА · " + (cdPop.title || "").toUpperCase(); color: root.ecru; font.family: root.head; font.pixelSize: 18 }
+            anchors.fill: parent; spacing: 12
+            Text { Layout.fillWidth: true; elide: Text.ElideRight
+                   text: "ОТСЧЁТ ДО НАЧАЛА · " + (cdPop.title || "").toUpperCase(); color: root.ecru; font.family: root.head; font.pixelSize: 18 }
             Field { id: cdTitle; Layout.fillWidth: true; placeholderText: "Вид, например «Бег 100 м · Женщины»" }
-            RowLayout {
-                Text { text: "Через, мин:"; color: root.muted; font.pixelSize: 13 }
+            Flow {
+                Layout.fillWidth: true; spacing: 8
+                Text { text: "Через, мин:"; color: root.muted; font.pixelSize: 13; height: 32; width: 90
+                       verticalAlignment: Text.AlignVCenter }
                 Repeater { model: ["1", "2", "3", "5", "10", "15"]
-                           Pill { height: 30; label: modelData; active: cdWhen.text === modelData; onClicked: cdWhen.text = modelData } }
+                           Pill { height: 32; width: 52; label: modelData; active: cdWhen.text === modelData; onClicked: cdWhen.text = modelData } }
             }
             RowLayout {
-                Text { text: "или в:"; color: root.muted; font.pixelSize: 13 }
+                Layout.fillWidth: true; spacing: 8
+                Text { text: "или в:"; color: root.muted; font.pixelSize: 13; Layout.preferredWidth: 90 }
                 Field { id: cdWhen; Layout.preferredWidth: 110; placeholderText: "14:30" }
-                Text { text: "минуты или время старта"; color: root.muted; font.pixelSize: 12 }
+                Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "минуты или время старта (чч:мм)"
+                       color: root.muted; font.pixelSize: 12 }
             }
             Text { id: cdErr; color: root.red; font.pixelSize: 13; visible: text !== "" }
             RowLayout {

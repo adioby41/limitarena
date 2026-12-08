@@ -39,7 +39,7 @@ Item {
     Canvas {
         id: lanes
         // подложка дорожек — и под Победителем / Топ-3
-        visible: root.view && ["idle", "blank", "text", "media", "table", "slider", "intro", "ruler", "countdown"].indexOf(root.view.mode) < 0
+        visible: root.view && ["idle", "blank", "text", "media", "table", "slider", "intro", "ruler"].indexOf(root.view.mode) < 0
         anchors.fill: parent
         renderStrategy: Canvas.Cooperative
         onWidthChanged: requestPaint()
@@ -68,14 +68,14 @@ Item {
         // ---- штрихи фона (чтобы чёрное поле не было пустым) ----
         // полоса шапки и лаймовая метка слева
         Rectangle {
-            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider", "intro", "ruler", "countdown"].indexOf(root.view.mode) < 0
+            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider", "intro", "ruler"].indexOf(root.view.mode) < 0
             x: 0; y: 0; width: 336 * th.u; height: 32 * th.u
             gradient: Gradient { orientation: Gradient.Horizontal
                 GradientStop { position: 0; color: "#E61A1A1A" }
                 GradientStop { position: 1; color: "#B30A0A0A" } }
         }
         Rectangle {
-            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider", "intro", "ruler", "countdown"].indexOf(root.view.mode) < 0
+            visible: root.view && ["idle", "blank", "winner", "top3", "text", "media", "table", "slider", "intro", "ruler"].indexOf(root.view.mode) < 0
             x: 0; y: 7.5 * th.u; width: 3 * th.u; height: 20.5 * th.u   // по высоте заглавных букв шапки
             color: th.accent
         }
