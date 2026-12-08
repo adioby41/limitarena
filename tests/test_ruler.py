@@ -65,3 +65,24 @@ def test_countdown_override_and_auto_return():
     assert v["mode"] == "countdown" and v["at"] == 1000.0 and v["title"] == "Бег 100 м"
     assert m._override_view({}, 1005)["mode"] == "countdown"      # «СТАРТ» 10 с
     assert m._override_view({}, 1011) is None                       # и снова live
+
+
+def test_new_results_after_winner_time_show_table_not_winner_again():
+    import json, tempfile
+    from pathlib import Path
+    from limit_arena.collector.app import Collector, Config
+    from limit_arena.screen.model import ScreenModel, WINNER_SEC
+    col = Collector(Config(home=Path(tempfile.mkdtemp()), kind="finish", raw=False, announce=False))
+    m = ScreenModel()
+    m.apply(json.loads(col.snapshot_msg()), now=0)
+    m.clock_started_at = 1.0
+    def heat(lines, now):
+        m.apply({"type": "delta", "items": [{"type": "heat", "key": ["17", "2", "1"], "kind": "results",
+                 "name": "100 м с/б · Женщины", "wind": "+0.6", "official": 0, "lines": lines}]}, now=now)
+    l1 = [{"place": "1", "lane": "6", "bib": "643", "name": "Angela Vaughn", "team": "U", "time": "13.07"}]
+    heat(l1, 10)
+    assert m.view(now=11)["mode"] == "finish"                       # победитель
+    assert m.view(now=10 + WINNER_SEC + 1)["mode"] in ("results", "finish")
+    l2 = l1 + [{"place": "2", "lane": "7", "bib": "391", "name": "Tonya Lawson", "team": "U", "time": "13.15"}]
+    heat(l2, 10 + WINNER_SEC + 2)                                    # дописали второе место
+    assert m.view(now=10 + WINNER_SEC + 3)["mode"] == "results"     # таблица, не победитель

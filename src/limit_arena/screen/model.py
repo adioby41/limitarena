@@ -527,8 +527,10 @@ class ScreenModel:
         elif results_fresh and only_winner:
             mode = "finish"                    # оценён пока только победитель — его карточка
         elif (results_fresh and self.clock_started_at > 0 and now - self.heat_at <= FINISH_SEC
-              and not (long_race and first_at is not None and now - first_at > WINNER_SEC)):
-            mode = "finish"                    # забег только что закончился — победитель крупно
+              and first_at is None):
+            # забег только что закончился — победитель крупно; если его 10 с уже отстояли,
+            # новые результаты (дописали ещё кого-то) — сразу таблица, победитель снова не выходит
+            mode = "finish"
         elif results_fresh:
             mode = "results"
         elif running or stopped:
