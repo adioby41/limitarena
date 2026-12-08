@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import logging
 import queue
 import tempfile
@@ -155,6 +156,9 @@ class CollectorClient:
                     msg = json.loads(raw)
                 except ValueError:
                     continue
+                if msg.get("cmd") == "time":            # сверка часов с Контроллером
+                    await ws.send(json.dumps({"type": "time", "t": time.time(), "sent": msg.get("sent")}))
+                    continue
                 await self._command(msg, ws.remote_address[0] if ws.remote_address else "127.0.0.1")
         except websockets.exceptions.WebSocketException:
             pass
@@ -166,6 +170,9 @@ class CollectorClient:
         if cmd in ("media", "fetch") and msg.get("name"):
             ok = await asyncio.get_running_loop().run_in_executor(None, self._download, peer, msg)
             if ok and cmd == "media":
+                wait = float(msg.get("at") or 0) - time.time()
+                if 0 < wait < 10:                       # общий старт на всех экранах
+                    await asyncio.sleep(wait)
                 self.inbox.put({"type": "_control", "cmd": "show", "widget": "media", "text": msg["name"]})
             return
         if cmd == "collector" and msg.get("url"):

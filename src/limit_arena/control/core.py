@@ -52,6 +52,8 @@ class ControlCore:
         self._ws: dict[str, object] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
         self.version = 0                          # растёт при любом изменении — окну пора перерисоваться
+        self.clock_offset: dict[str, float] = {}       # часы экрана минус часы Контроллера, с
+        self._rtt: dict[str, float] = {}
         self.scanned_screens: dict[str, dict] = {}     # найдены перебором подсети (broadcast не дошёл)
         self.scanned_collectors: dict[str, dict] = {}
         self.licence_code = ""                   # действующий ключ Контроллера — раздаётся экранам и Сборщикам
@@ -102,12 +104,24 @@ class ControlCore:
         return sorted(p.name for p in self.media_dir.iterdir()
                       if p.is_file() and p.suffix.lower() in self.MEDIA_EXT)
 
-    def send_media(self, addr: str, name: str, fetch_only: bool = False) -> None:
+    MEDIA_LEAD = 1.5          # с: столько ждут все экраны, чтобы видео пошло одновременно
+
+    def send_media(self, addr: str, name: str, fetch_only: bool = False, at: float | None = None) -> None:
+        """at — момент старта по часам Контроллера: каждому экрану он пересчитан на его часы."""
         f = self.media_dir / name
         if not f.is_file():
             return
-        self.send(addr, {"cmd": "fetch" if fetch_only else "media", "name": name,
-                         "port": self.media_port, "size": f.stat().st_size})
+        msg = {"cmd": "fetch" if fetch_only else "media", "name": name,
+               "port": self.media_port, "size": f.stat().st_size}
+        if at is not None and not fetch_only:
+            msg["at"] = at + self.clock_offset.get(addr, 0.0)
+        self.send(addr, msg)
+
+    def media_together(self, addrs: list[str], name: str) -> None:
+        """Картинка/видео на несколько экранов — старт в одну и ту же секунду на всех."""
+        at = time.time() + self.MEDIA_LEAD
+        for a in addrs:
+            self.send_media(a, name, at=at)
 
     def set_group(self, addr: str, group: str) -> None:
         self.send(addr, {"cmd": "group", "group": group})
@@ -527,6 +541,15 @@ class ControlCore:
                 async with websockets.connect(url, open_timeout=3, max_size=4 * 1024 * 1024) as ws:
                     self._ws[addr] = ws
                     sent_lic = 0.0
+
+                    async def ping(ws=ws):              # часы экрана: раз в 10 с
+                        while True:
+                            try:
+                                await ws.send(json.dumps({"cmd": "time", "sent": time.time()}))
+                            except Exception:
+                                return
+                            await asyncio.sleep(10)
+                    pinger = asyncio.ensure_future(ping())
                     log.info("screen %s connected", addr)
                     if self.profile_chosen:
                         await ws.send(json.dumps({"cmd": "profile", "name": self.profile}, ensure_ascii=False))
@@ -539,12 +562,22 @@ class ControlCore:
                             msg = json.loads(raw)
                         except ValueError:
                             continue
+                        if msg.get("type") == "time":             # сверка часов экрана
+                            t0 = float(msg.get("sent") or 0)
+                            rtt = time.time() - t0
+                            if 0 <= rtt < 1.0 and rtt <= self._rtt.get(addr, 9) * 1.5:
+                                self._rtt[addr] = rtt
+                                self.clock_offset[addr] = float(msg.get("t", 0)) - (t0 + rtt / 2)
+                            continue
                         if msg.get("type") == "screen":
                             if msg.get("locked") and self.licence_code and time.time() - sent_lic > 10:
                                 sent_lic = time.time()            # экран без ключа — отдать свой
                                 await ws.send(json.dumps({"cmd": "licence", "code": self.licence_code}))
                                 log.info("licence -> screen %s", addr)
                             st = self.screens.setdefault(addr, {"addr": addr})
+                            if msg.get("layout") == "big" and not msg.get("group") and not st.get("_big_grouped"):
+                                st["_big_grouped"] = True          # большой экран — сразу в свою группу
+                                await ws.send(json.dumps({"cmd": "group", "group": "Большой экран"}, ensure_ascii=False))
                             st.update(msg, online=True, seen=time.time())
                             self.version += 1
             except (OSError, asyncio.TimeoutError, websockets.exceptions.WebSocketException) as e:

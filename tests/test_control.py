@@ -228,3 +228,16 @@ def test_scan_finds_screen_and_collector_when_broadcast_is_blocked(monkeypatch):
     core, p1, p2 = asyncio.run(go())
     assert f"127.0.0.1:{p1}" in core._wanted()
     assert any(c["name"] == "Сектор 3" and c["url"] == f"ws://127.0.0.1:{p2}" for c in core.collectors())
+
+
+def test_media_on_several_screens_starts_at_same_moment():
+    from limit_arena.control.core import ControlCore
+    core = ControlCore(discovery_port=0)
+    sent = []
+    core.send = lambda addr, msg: sent.append((addr, msg))
+    core.media_dir.mkdir(parents=True, exist_ok=True)
+    (core.media_dir / "v.mp4").write_bytes(b"x")
+    core.clock_offset = {"a:1": 0.0, "b:1": 5.0}                    # часы экрана b спешат на 5 с
+    core.media_together(["a:1", "b:1"], "v.mp4")
+    at = {a: m["at"] for a, m in sent}
+    assert abs((at["b:1"] - at["a:1"]) - 5.0) < 1e-6 and sent[0][1]["cmd"] == "media"

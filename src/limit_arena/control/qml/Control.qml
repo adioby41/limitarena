@@ -35,8 +35,8 @@ Rectangle {
         return out;
     }
     property string recTarget: ""
-    readonly property string recTargetEff: recTarget !== "" ? recTarget
-        : ((screens.filter(function(s) { return s.layout === "big" })[0] || {}).addr || "group:")
+    // рекомендации — на группу «Большой экран» (большие экраны попадают в неё сами)
+    readonly property string recTargetEff: recTarget !== "" ? recTarget : "group:Большой экран"
     readonly property var images: mediaFiles.filter(function(n) { return !/\.(mp4|mov|m4v|webm|avi|mkv|wmv)$/i.test(n) })
     readonly property var widgets: [["live", "Live"], ["winner", "Победитель"], ["top3", "Топ-3"],
                                     ["logo", "Логотип"], ["blank", "Пусто"]]
@@ -683,7 +683,7 @@ Rectangle {
                 Pill { label: modelData; active: root.group === modelData; onClicked: root.group = modelData }
             }
             Pill { label: "+ Группа"; onClicked: { newGrp.text = ""; grpErr.text = ""; grpPop.open() } }
-            Pill { visible: root.group !== ""; label: "✕ убрать «" + root.group + "»"; danger: true
+            Pill { visible: root.group !== "" && root.group !== "Большой экран"; label: "✕ убрать «" + root.group + "»"; danger: true
                    onClicked: { control.removeGroup(root.group); root.group = "" } }
         }
         Popup {

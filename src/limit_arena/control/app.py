@@ -18,6 +18,9 @@ HERE = Path(__file__).resolve().parent
 SCREEN_ASSETS = HERE.parent / "screen" / "assets"
 
 
+BIG_GROUP = "Большой экран"      # группа есть всегда: большие экраны входят сами, туда идут рекомендации
+
+
 class ControlBridge(QObject):
     changed = Signal()
 
@@ -81,7 +84,7 @@ class ControlBridge(QObject):
     def get_groups(self):
         """Группы: созданные кнопкой «+ Группа» и те, что уже стоят у экранов (без повторов по регистру)."""
         out, low = [], set()
-        for g in self._saved_groups() + self.core.groups():
+        for g in [BIG_GROUP] + self._saved_groups() + self.core.groups():
             if g and g.lower() not in low:
                 low.add(g.lower())
                 out.append(g)
@@ -107,8 +110,10 @@ class ControlBridge(QObject):
 
     @Slot(str)
     def removeGroup(self, name: str) -> None:
-        """Убрать группу: из списка и с экранов, где она стоит."""
+        """Убрать группу: из списка и с экранов, где она стоит («Большой экран» — постоянная)."""
         from PySide6.QtCore import QSettings
+        if name == BIG_GROUP:
+            return
         QSettings("LIMIT", "Controller").setValue("groups", [g for g in self._saved_groups() if g != name])
         for a, st in list(self.core.screens.items()):
             if st.get("group") == name:
@@ -403,8 +408,7 @@ class ControlBridge(QObject):
 
     @Slot(str, str)
     def mediaGroup(self, group: str, name: str) -> None:
-        for a in self.core.targets(group):
-            self.core.send_media(a, name)
+        self.core.media_together(self.core.targets(group), name)
 
     # ---- расписание ----
     @Slot(str, str)
