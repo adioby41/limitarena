@@ -82,6 +82,7 @@ jobs:
           Copy-Item packaging/kit/НАСТРОЙКА.txt LIMIT_Arena/
           Copy-Item README.md LIMIT_Arena/README.txt
       - name: Build installer (Inno Setup)
+        # собирается всегда (проверка), в релиз выкладывается с версии 1.0
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress | Out-Null
@@ -138,8 +139,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          SETUP=""; [[ "$VER" != 0.* && -f "dist/LIMIT_Arena_Setup_v$VER.exe" ]] && SETUP="dist/LIMIT_Arena_Setup_v$VER.exe"
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest LIMIT_Arena_v$VER.zip LIMIT_Collector_v$VER.zip LIMIT_Screen_v$VER.zip LIMIT_Control_v$VER.zip LIMIT_Keys_v$VER.zip dist/LIMIT_Arena_Setup_v$VER.exe \
+          gh release create latest LIMIT_Arena_v$VER.zip LIMIT_Collector_v$VER.zip LIMIT_Screen_v$VER.zip LIMIT_Control_v$VER.zip LIMIT_Keys_v$VER.zip $SETUP \
             --title "LIMIT Арена v$VER" \
-            --notes "Версия $VER (коммит ${GITHUB_SHA::7}). Всё сразу — LIMIT_Arena. По отдельности: LIMIT_Collector — Сборщик (компьютер с Lynx), LIMIT_Screen — Экран (компьютер у табло), LIMIT_Arena_Setup — установщик (выбрать, что ставить на этот компьютер; ярлыки и брандмауэр сами). LIMIT_Control — Контроллер (ноутбук оператора). LIMIT_Keys — генератор ключей, только для владельца. Source code не нужен. Инструкция — НАСТРОЙКА.txt." \
+            --notes "Версия $VER (коммит ${GITHUB_SHA::7}). Всё сразу — LIMIT_Arena. По отдельности: LIMIT_Collector — Сборщик (компьютер с Lynx), LIMIT_Screen — Экран (компьютер у табло), LIMIT_Arena_Setup (с v1.0) — установщик (выбрать, что ставить на этот компьютер; ярлыки и брандмауэр сами). LIMIT_Control — Контроллер (ноутбук оператора). LIMIT_Keys — генератор ключей, только для владельца. Source code не нужен. Инструкция — НАСТРОЙКА.txt." \
             --target "$GITHUB_SHA"
