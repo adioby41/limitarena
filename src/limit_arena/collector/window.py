@@ -238,4 +238,6 @@ def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT С
 
     threading.Thread(target=runner, daemon=True).start()
     w.show()
+    from ..winapp import exe_icon
+    exe_icon(w.windowHandle())
     app.exec()

@@ -129,6 +129,8 @@ class ScreenApp:
             self._pv_filter = _KeyFilter(self._toggle_pv_on_top)
             self.pv.installEventFilter(self._pv_filter)
             self.pv.show()
+            from ..winapp import exe_icon
+            exe_icon(self.pv)
 
         self._place()
         app.screenAdded.connect(lambda *_: self._place())

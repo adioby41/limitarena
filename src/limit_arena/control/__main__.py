@@ -78,7 +78,10 @@ def main(argv: list[str] | None = None) -> None:
     logging.getLogger("control").info("%s", bridge.guard.status())
     win = make_window(bridge)
     bridge.window = win
+    win.setIcon(app.windowIcon())
     win.show()
+    from ..winapp import exe_icon
+    exe_icon(win)
     logging.getLogger("control").info("controller started")
     sys.exit(app.exec())
 
