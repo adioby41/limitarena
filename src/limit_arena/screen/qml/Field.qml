@@ -54,18 +54,19 @@ Item {
                 color: w.timerColor
                 font.family: theme.font; font.pixelSize: 78 * u
             }
-            Row {                                    // результат на месте таймера
-                id: resRow
+            // результат — всегда по центру (ветер не сдвигает), ветер — справа от него
+            Text {
+                id: resText
                 visible: w.isResult && !w.foul && !w.pass
                 anchors.centerIn: parent
-                spacing: 14 * u
-                Text { text: w.res; color: theme.accent; font.family: theme.font; font.pixelSize: 78 * u }
-                Text {
-                    visible: view.subtype !== "throw" && !!view.wind
-                    anchors.bottom: parent.bottom; anchors.bottomMargin: 18 * u
-                    text: (view.wind || "") + (view.windOver ? "*" : "")
-                    color: theme.text; font.family: theme.font; font.pixelSize: 30 * u
-                }
+                text: w.res; color: theme.accent; font.family: theme.font; font.pixelSize: 78 * u
+            }
+            Text {
+                visible: resText.visible && view.subtype !== "throw" && !!view.wind
+                anchors.left: resText.right; anchors.leftMargin: 10 * u
+                anchors.bottom: resText.bottom; anchors.bottomMargin: 14 * u
+                text: (view.wind || "") + (view.windOver ? "*" : "")
+                color: theme.text; font.family: theme.font; font.pixelSize: 30 * u
             }
             XMark { id: bigX; visible: w.isResult && w.foul; anchors.centerIn: parent
                     size: 64 * u; stroke: 10 * u; color: theme.red }
