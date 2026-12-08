@@ -20,9 +20,9 @@ Item {
     // ---------- шапка ----------
     FitText {
         id: head
-        x: 10 * u; y: 2 * u
+        x: 4 * u; y: 2 * u
         text: (view.eventName || "").toUpperCase()
-        family: theme.font; size: 24 * u; maxWidth: 316 * u
+        family: theme.font; size: 24 * u; maxWidth: 328 * u
     }
 
     // ---------- спортсмен ----------
@@ -40,7 +40,7 @@ Item {
     // ---------- главная строка ----------
     Item {
         id: big
-        x: 10 * u; y: 76 * u; width: 316 * u; height: 80 * u
+        x: 4 * u; y: 74 * u; width: 328 * u; height: 84 * u      // мёртвые зоны по краям — минимальные
 
         // длина / тройной / метания
         Item {
@@ -81,14 +81,13 @@ Item {
             readonly property string tt: w.isTimer ? (view.timerText || "") : ""
             // высота + кружки + таймер в одну строку; «1:30», «4:58» шире — тогда обе цифры чуть меньше
             TextMetrics { id: mH; font.family: theme.font; font.pixelSize: 78 * u; text: view.height || "0.00" }
-            TextMetrics { id: mT; font.family: theme.font; font.pixelSize: 78 * u
-                          text: vt.tt.indexOf(":") >= 0 ? "0:00" : "00" }
-            readonly property real room: width - (64 + 2 * 16) * u
-            readonly property real fs: 78 * u * Math.min(1, room / Math.max(1, (mH.advanceWidth + mT.advanceWidth) * 1.02))
+            TextMetrics { id: mT; font.family: theme.font; font.pixelSize: 78 * u; text: "0:00" }   // всегда по самому широкому
+            readonly property real room: width - (64 + 2 * 12) * u
+            readonly property real fs: 82 * u * Math.min(1, room / Math.max(1, (mH.advanceWidth + mT.advanceWidth) * 82 / 78 * 1.02))
             Text { id: hgt; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                    text: view.height || ""; color: theme.text; font.family: theme.font; font.pixelSize: vt.fs }
             Dots {
-                anchors.left: hgt.right; anchors.leftMargin: 16 * u; anchors.verticalCenter: parent.verticalCenter
+                anchors.left: hgt.right; anchors.leftMargin: 12 * u; anchors.verticalCenter: parent.verticalCenter
                 theme: w.theme; s: 18 * u
                 marks: view.marks || ""
                 current: w.isResult ? -1 : (view.marks || "").length
@@ -97,8 +96,7 @@ Item {
             Item {
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 width: tmW.advanceWidth + 4 * u; height: parent.height
-                TextMetrics { id: tmW; font.family: theme.font; font.pixelSize: vt.fs
-                              text: vt.tt.indexOf(":") >= 0 ? "0:00" : "00" }
+                TextMetrics { id: tmW; font.family: theme.font; font.pixelSize: vt.fs; text: "0:00" }
                 Text { visible: w.isTimer; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                        text: vt.tt; color: w.timerColor; font.family: theme.font; font.pixelSize: vt.fs }
                 Rectangle { id: bigO; visible: w.isResult && view.lastMark === "O"
@@ -138,7 +136,7 @@ Item {
     ParallelAnimation {
         id: headAnim
         NumberAnimation { target: head; property: "opacity"; from: 0; to: 1; duration: 450 }
-        NumberAnimation { target: head; property: "x"; from: -14 * u; to: 10 * u; duration: 450; easing.type: Easing.OutCubic }
+        NumberAnimation { target: head; property: "x"; from: -14 * u; to: 4 * u; duration: 450; easing.type: Easing.OutCubic }
     }
     ParallelAnimation {
         id: athAnim
