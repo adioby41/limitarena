@@ -30,6 +30,20 @@ def parse_geometry(text: str | None) -> tuple[int, int, int, int] | None:
     return tuple(parts)  # type: ignore[return-value]
 
 
+def free_port(want: int) -> int:
+    """8094 занят другим экраном этого ПК — 8100…8119."""
+    for p in [want] + list(range(8100, 8120)):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            s.bind(("0.0.0.0", p))
+            return p
+        except OSError:
+            continue
+        finally:
+            s.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="LimitScreen")
     p.add_argument("--collector", default=None, help="адрес Сборщика (по умолчанию — последний, что выбрал Контроллер)")
@@ -68,9 +82,15 @@ def main(argv: list[str] | None = None) -> None:
         settings = json.loads(settings_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         settings = {}
+    host = socket.gethostname()
+    if settings.get("host") not in (None, host):
+        # папку Экрана скопировали с другого компьютера: свой id и своё имя, иначе экраны
+        # сливаются в Контроллере в один (и имя чужого ноутбука)
+        settings = {k: v for k, v in settings.items() if k in ("collector", "ruler", "preview_on_top")}
     if not settings.get("id"):
         settings["id"] = uuid.uuid4().hex[:12]
-    name = a.name or settings.get("name") or f"{socket.gethostname()} · {a.mode}"
+    settings["host"] = host
+    name = a.name or settings.get("name") or f"{host} · {a.mode}"
     collector = a.collector or settings.get("collector") or "ws://127.0.0.1:8092"
     if a.collector:
         collector = a.collector if a.collector.startswith("ws") else f"ws://{a.collector}"
@@ -87,6 +107,8 @@ def main(argv: list[str] | None = None) -> None:
     save(name=name)
     # в демо на одном ПК бывает два экрана — каждому свой свободный порт
     control_port = None if a.control_port < 0 else (0 if a.demo else a.control_port)
+    if control_port:
+        control_port = free_port(control_port)     # второй экран на этом же ПК — следующий свободный
 
     from ..licence import Guard
     app = QGuiApplication(sys.argv[:1])

@@ -154,6 +154,23 @@ class ControlBridge(QObject):
             return ""
         return QUrl.fromLocalFile(str(p)).toString() if p else ""
 
+    # ---------- размер карточек (запоминается) ----------
+    zoomChanged = Signal()
+
+    def get_zoom(self) -> float:
+        from PySide6.QtCore import QSettings
+        try:
+            return float(QSettings("LIMIT", "Controller").value("ui_zoom", 1.0))
+        except (TypeError, ValueError):
+            return 1.0
+
+    def set_zoom(self, z: float) -> None:
+        from PySide6.QtCore import QSettings
+        QSettings("LIMIT", "Controller").setValue("ui_zoom", float(z))
+        self.zoomChanged.emit()
+
+    uiZoom = Property(float, get_zoom, set_zoom, notify=zoomChanged)
+
     # ---------- ключ ----------
     def set_guard(self, guard, on_unlock=None) -> None:
         self.guard, self.on_unlock = guard, on_unlock

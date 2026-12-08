@@ -151,3 +151,25 @@ def test_program_and_prefetch_reach_screen(tmp_path):
                 got.append(m)
         return got
     assert wait(lambda: any(m.get("cmd") == "program" and m["queue"][0]["what"] == "summary" for m in drain()))
+
+
+def test_copied_screen_folder_on_two_pcs_shows_two_screens():
+    lst = discovery.Listener(0)
+    base = {"role": "screen", "id": "b79ac29f99d5", "name": "LAPTOP · full", "port": 8094}
+    lst._on({**base, "host": "PC-1", "ip": "192.168.0.107"})
+    lst._on({**base, "host": "PC-2", "ip": "192.168.0.109"})
+    lst._on({**base, "host": "PC-2", "ip": "172.19.0.1"})          # тот же ПК через виртуальный адаптер
+    lst._on({**base, "host": "PC-1", "ip": "192.168.0.107", "port": 8100})   # второй экран на PC-1
+    ips = sorted((m["ip"], m["port"]) for m in lst.alive("screen"))
+    assert ips == [("192.168.0.107", 8094), ("192.168.0.107", 8100), ("192.168.0.109", 8094)]
+
+
+def test_second_screen_on_same_pc_takes_next_port():
+    import socket
+    from limit_arena.screen.__main__ import free_port
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.bind(("0.0.0.0", 0))
+    s.listen()
+    busy = s.getsockname()[1]
+    assert free_port(busy) != busy
+    s.close()

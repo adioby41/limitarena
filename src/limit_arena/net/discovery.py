@@ -19,7 +19,7 @@ STALE_SEC = 7.0          # не слышно дольше — узел проп�
 
 
 def encode(info: dict) -> bytes:
-    return json.dumps({"limit": 1, **info}, ensure_ascii=False).encode("utf-8")
+    return json.dumps({"limit": 1, "host": socket.gethostname(), **info}, ensure_ascii=False).encode("utf-8")
 
 
 def decode(data: bytes, addr: tuple) -> dict | None:
@@ -33,23 +33,67 @@ def decode(data: bytes, addr: tuple) -> dict | None:
     return msg
 
 
+def local_ipv4() -> list[str]:
+    """IPv4 этого компьютера (кроме 127.x): Wi-Fi, кабель, виртуальные адаптеры."""
+    ips = set()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ips.add(info[4][0])
+    except OSError:
+        pass
+    try:                                       # адрес «в сторону интернета» — основной адаптер
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))
+        ips.add(s.getsockname()[0])
+        s.close()
+    except OSError:
+        pass
+    return sorted(ip for ip in ips if not ip.startswith("127."))
+
+
+def _sockets() -> list[tuple[str, socket.socket]]:
+    """Свой сокет на каждый адаптер: Windows шлёт 255.255.255.255 только через один
+    (часто виртуальный, WSL/Hyper-V) — и экраны в настоящей сети не слышат друг друга."""
+    out = []
+    for ip in local_ipv4() + [""]:
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            s.setblocking(False)
+            if ip:
+                s.bind((ip, 0))
+            out.append((ip, s))
+        except OSError:
+            pass
+    return out
+
+
 async def announce_forever(info_fn, port: int = DISCOVERY_PORT, targets=("255.255.255.255",),
                            every: float = ANNOUNCE_SEC) -> None:
-    """info_fn() -> dict: что сообщать (вызывается каждый раз, можно менять на ходу)."""
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-    sock.setblocking(False)
+    """info_fn() -> dict: что сообщать (вызывается каждый раз, можно менять на ходу).
+    Шлём через каждый сетевой адаптер: общий broadcast и broadcast его подсети /24."""
+    socks, made = [], 0.0
     try:
         while True:
+            if time.time() - made > 60:            # адаптеры меняются (подключили кабель, Wi-Fi)
+                for _, s in socks:
+                    s.close()
+                socks, made = _sockets(), time.time()
             data = encode(info_fn())
-            for t in targets:
-                try:
-                    sock.sendto(data, (t, port))
-                except OSError as e:          # нет сети — попробуем позже
-                    log.debug("announce to %s: %s", t, e)
+            for ip, s in socks:
+                # адресные цели (127.0.0.1, IP Контроллера) — одним общим сокетом; broadcast — через каждый адаптер
+                dests = [t for t in targets if not ip or t == "255.255.255.255"]
+                if ip and "255.255.255.255" in targets:
+                    dests.append(ip.rsplit(".", 1)[0] + ".255")
+                for t in dests:
+                    try:
+                        s.sendto(data, (t, port))
+                    except OSError as e:          # нет сети — попробуем позже
+                        log.debug("announce %s -> %s: %s", ip or "*", t, e)
             await asyncio.sleep(every)
     finally:
-        sock.close()
+        for _, s in socks:
+            s.close()
 
 
 class _Proto(asyncio.DatagramProtocol):
@@ -74,7 +118,8 @@ class Listener:
         """Один узел может слышаться с нескольких адресов (у ноутбука Wi-Fi и кабель, VPN):
         держим первый адрес, пока он жив, — иначе один экран появился бы дважды."""
         now = time.time()
-        key = (msg["role"], str(msg.get("id")))
+        # копия папки на другом ПК может унести тот же id — различаем ещё по компьютеру и порту
+        key = (msg["role"], f'{msg.get("id")}|{msg.get("host", "")}|{msg.get("port", "")}')
         old = self.nodes.get(key)
         ips = set(old.get("ips", [])) if old else set()
         ips.add(msg["ip"])

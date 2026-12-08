@@ -23,6 +23,10 @@ Rectangle {
     readonly property var mediaFiles: (control && control.media) || []
     readonly property var catalog: (control && control.catalog) || []
     readonly property var recs: (control && control.recs) || []
+    // размер карточек экранов (кнопки − / +): 5 и больше экранов помещаются на одном окне
+    property real zoom: (control && control.uiZoom) || 1.0
+    readonly property real cardMin: 360 * zoom
+    function setZoom(z) { zoom = Math.max(0.5, Math.min(1.6, Math.round(z * 10) / 10)); if (control) control.uiZoom = zoom }
     // куда отправлять рекомендации: [подпись, цель]; по умолчанию — большой экран, если он есть
     readonly property var recTargets: {
         var out = [["Все экраны", "group:"]];
@@ -745,9 +749,65 @@ Rectangle {
             }
         }
 
-        RowLayout {
+        ColumnLayout {
             Layout.fillWidth: true; Layout.fillHeight: true
-            spacing: 18
+            spacing: 12
+            // ---------- рекомендации — полосой сверху, экранам вся ширина ----------
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: root.recs.length ? 150 : 46
+                radius: 14; color: root.panel
+                ColumnLayout {
+                    anchors.fill: parent; anchors.margins: 10; spacing: 8
+                    RowLayout {
+                        spacing: 10
+                        Text { text: "РЕКОМЕНДАЦИИ"; color: root.ecru; font.family: root.head; font.pixelSize: 16 }
+                        Rectangle { visible: root.recs.length > 0; width: 26; height: 22; radius: 11; color: root.lime
+                                    Text { anchors.centerIn: parent; text: root.recs.length; color: "#16181A"; font.pixelSize: 12; font.weight: Font.Bold } }
+                        Text { visible: root.recs.length === 0; color: root.muted; font.pixelSize: 13
+                               text: "появятся, когда закончится попытка, высота или забег" }
+                        Item { Layout.fillWidth: true }
+                        Text { text: "Куда:"; color: root.muted; font.pixelSize: 13 }
+                        DarkCombo {
+                            Layout.preferredWidth: 200
+                            model: root.recTargets.map(function(t) { return t[0] })
+                            displayText: (root.recTargets.find(function(t) { return t[1] === root.recTargetEff }) || ["—"])[0]
+                            onActivated: function(i) { root.recTarget = root.recTargets[i][1] }
+                        }
+                        Rectangle { width: 1; height: 24; color: root.line }
+                        Text { text: "Размер экранов:"; color: root.muted; font.pixelSize: 13 }
+                        Pill { height: 30; width: 34; label: "−"; onClicked: root.setZoom(root.zoom - 0.1) }
+                        Text { text: Math.round(root.zoom * 100) + "%"; color: root.ecru; font.pixelSize: 13
+                               Layout.preferredWidth: 40; horizontalAlignment: Text.AlignHCenter }
+                        Pill { height: 30; width: 34; label: "+"; onClicked: root.setZoom(root.zoom + 0.1) }
+                    }
+                    ListView {
+                        visible: root.recs.length > 0
+                        Layout.fillWidth: true; Layout.fillHeight: true
+                        orientation: ListView.Horizontal
+                        clip: true; spacing: 8
+                        model: root.recs
+                        delegate: Rectangle {
+                            width: 340; height: ListView.view.height; radius: 10; color: "#16181A"
+                            border.color: index === 0 ? root.lime : root.line
+                            ColumnLayout {
+                                x: 10; y: 8; width: parent.width - 20; height: parent.height - 16; spacing: 4
+                                Text { text: modelData.time + "  ·  " + modelData.source; color: root.muted; font.pixelSize: 11
+                                       elide: Text.ElideRight; Layout.fillWidth: true }
+                                Text { text: modelData.text; color: root.ecru; font.pixelSize: 14; wrapMode: Text.WordWrap
+                                       Layout.fillWidth: true; Layout.fillHeight: true; elide: Text.ElideRight; maximumLineCount: 2 }
+                                RowLayout {
+                                    spacing: 6
+                                    Pill { height: 30; label: "Показать"; onClicked: control.recAction(modelData.id, "show", root.recTargetEff) }
+                                    Pill { height: 30; label: "В очередь"; onClicked: control.recAction(modelData.id, "queue", root.recTargetEff) }
+                                    Item { Layout.fillWidth: true }
+                                    Pill { height: 30; width: 40; label: "✕"; danger: true; onClicked: control.recAction(modelData.id, "dismiss", "") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             // ---------- экраны ----------
             ScrollView {
                 Layout.fillWidth: true
@@ -776,7 +836,7 @@ Rectangle {
                             property bool showSettings: false
                             property bool showText: false
                             // ширина по окну: столько карточек в ряд, сколько влезает (не уже 360)
-                            readonly property int cols: Math.max(1, Math.floor((screensFlow.width + 18) / (360 + 18)))
+                            readonly property int cols: Math.max(1, Math.floor((screensFlow.width + 18) / (root.cardMin + 18)))
                             visible: root.group === "" || s.group === root.group
                             width: Math.floor((screensFlow.width - 18 * (cols - 1)) / cols)
                             height: col.implicitHeight + 28
@@ -941,6 +1001,7 @@ Rectangle {
                                 Popup {
                                     id: morePop
                                     parent: moreBtn; y: moreBtn.height + 4
+                                    margins: 8                       // не за край окна: внизу — откроется вверх
                                     padding: 8
                                     background: Rectangle { radius: 12; color: "#24282C"; border.color: root.line }
                                     Column {
@@ -1008,7 +1069,8 @@ Rectangle {
                                         Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; font.pixelSize: 13
                                                color: card.qi.state === "run" ? root.ecru : (card.qi.state === "done" ? root.muted : "#FFB21A")
                                                text: card.qi.text || "" }
-                                        Row {
+                                        Flow {
+                                            Layout.fillWidth: true
                                             spacing: 6
                                             Pill { visible: card.qi.state !== "pause" && card.qi.state !== "done"; label: "⏸ Пауза"
                                                    onClicked: control.queueOp(card.s.addr, "pause") }
@@ -1041,54 +1103,6 @@ Rectangle {
                 }
             }
 
-            // ---------- рекомендации оператору ----------
-            Rectangle {
-                Layout.preferredWidth: Math.min(400, root.width * 0.3); Layout.minimumWidth: 300; Layout.fillHeight: true
-                radius: 14; color: root.panel
-                ColumnLayout {
-                    anchors.fill: parent; anchors.margins: 14; spacing: 10
-                    RowLayout {
-                        Text { text: "РЕКОМЕНДАЦИИ"; color: root.ecru; font.family: root.head; font.pixelSize: 18 }
-                        Rectangle { visible: root.recs.length > 0; width: 26; height: 22; radius: 11; color: root.lime
-                                    Text { anchors.centerIn: parent; text: root.recs.length; color: "#16181A"; font.pixelSize: 12; font.weight: Font.Bold } }
-                        Item { Layout.fillWidth: true }
-                    }
-                    RowLayout {
-                        Text { text: "Куда:"; color: root.muted; font.pixelSize: 13 }
-                        DarkCombo {
-                            Layout.fillWidth: true
-                            model: root.recTargets.map(function(t) { return t[0] })
-                            displayText: (root.recTargets.find(function(t) { return t[1] === root.recTargetEff }) || ["—"])[0]
-                            onActivated: function(i) { root.recTarget = root.recTargets[i][1] }
-                        }
-                    }
-                    Text { visible: root.recs.length === 0; Layout.fillWidth: true; wrapMode: Text.WordWrap
-                           color: root.muted; font.pixelSize: 13
-                           text: "Здесь появится подсказка, когда закончится круг попыток или высота в секторе, придут результаты забега или пройдут все забеги вида. Можно сразу показать, поставить в очередь или скрыть." }
-                    ListView {
-                        Layout.fillWidth: true; Layout.fillHeight: true
-                        clip: true; spacing: 8
-                        model: root.recs
-                        delegate: Rectangle {
-                            width: ListView.view.width; height: rc.implicitHeight + 20; radius: 10; color: "#16181A"
-                            border.color: index === 0 ? root.lime : root.line
-                            ColumnLayout {
-                                id: rc
-                                x: 10; y: 10; width: parent.width - 20; spacing: 6
-                                Text { text: modelData.time + "  ·  " + modelData.source; color: root.muted; font.pixelSize: 11 }
-                                Text { text: modelData.text; color: root.ecru; font.pixelSize: 14; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                                RowLayout {
-                                    spacing: 6
-                                    Pill { height: 30; label: "Показать"; onClicked: control.recAction(modelData.id, "show", root.recTargetEff) }
-                                    Pill { height: 30; label: "В очередь"; onClicked: control.recAction(modelData.id, "queue", root.recTargetEff) }
-                                    Item { Layout.fillWidth: true }
-                                    Pill { height: 30; width: 40; label: "✕"; danger: true; onClicked: control.recAction(modelData.id, "dismiss", "") }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 
