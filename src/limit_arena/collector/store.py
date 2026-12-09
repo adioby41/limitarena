@@ -142,6 +142,11 @@ class Store:
                  start_type=excluded.start_type, lines=excluded.lines, updated=excluded.updated""",
             (*key, kind, name, wind, int(official), start_type, lines_json, time.time()))
 
+    def clear_heat(self, key) -> int:
+        """Убрать результаты забега (тестовый запуск в FinishLynx, которого там уже нет). Стартовый остаётся."""
+        return self.db.execute("DELETE FROM heats WHERE event_no=? AND round=? AND heat=? AND kind='results'",
+                               tuple(str(k) for k in key)).rowcount
+
     def upsert_vertical(self, event_no, round_, bib, height: str, marks: str,
                         official: bool) -> int:
         """Высота/шест: одна строка на высоту в серии спортсмена (ТЗ, п. 5.2).

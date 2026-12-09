@@ -367,6 +367,23 @@ class ControlCore:
         self._send_ws(ws, {"type": "rename", "name": name.strip()})
         return True
 
+    def clear_heat(self, url: str, key: list) -> bool:
+        ws = self._col_ws.get(url)
+        if ws is None:
+            return False
+        self._send_ws(ws, {"type": "clear_heat", "key": [str(k) for k in key]})
+        return True
+
+    def finish_heats(self, url: str) -> list[dict]:
+        """Забеги с результатами у Сборщика фотофиниша — для «Очистить забег»."""
+        m = self.col_models.get(url)
+        if m is None:
+            return []
+        out = [{"event_no": h["event_no"], "round": h["round"], "heat": h["heat"], "name": h.get("name", ""),
+                "rows": len(h.get("lines") or h.get("rows") or [])}
+               for h in m.data.get("heats", []) if h.get("kind") == "results"]
+        return sorted(out, key=lambda x: (str(x["event_no"]), str(x["round"]), str(x["heat"])))
+
     def _send_ws(self, ws, msg: dict) -> None:
         if self.loop is None:
             return

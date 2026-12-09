@@ -232,3 +232,19 @@ def test_late_frames_do_not_spoil_data(tmp_path):
     assert s.db.execute("SELECT wind FROM attempts").fetchone()[0] == "+3.3"
     s.upsert_attempt("13", "1", "78", 2, "6.31", "", False)            # исправлен результат
     assert tuple(s.db.execute("SELECT mark, wind FROM attempts").fetchone()) == ("6.31", "")
+
+
+def test_clear_test_heat_results(tmp_path):
+    """Судья тестово запустил забег и закрыл его в FinishLynx — результаты убираются из Контроллера, старт остаётся."""
+    from limit_arena.collector import demo
+    from limit_arena.collector.app import Collector, Config
+    col = Collector(Config(home=tmp_path, kind="finish", raw=False, announce=False))
+    start = [{"lane": 4, "bib": "301", "name": "ПЕТРОВ", "team": "Минск"}]
+    col.feed("results", demo.finish_page("Starts", "", "100 м", "", 1, 1, 1, start).encode("utf-16le"))
+    col.feed("results", demo.finish_page("Results", "", "100 м", "", 1, 1, 1,
+                                         [dict(start[0], place=1, time="10.2")]).encode("utf-16le"))
+    kinds = lambda: sorted(h["kind"] for h in col.store.snapshot()["heats"])
+    assert kinds() == ["results", "start"]
+    assert col.clear_heat(["1", "1", "1"])
+    assert kinds() == ["start"]
+    col.store.close()

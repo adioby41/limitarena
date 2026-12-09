@@ -155,6 +155,21 @@ class Collector:
             asyncio.ensure_future(self._send(ws, msg))
         return True
 
+    def clear_heat(self, key) -> bool:
+        """Результаты забега убраны (судья тестово запустил забег и закрыл его в FinishLynx): экранам — новый снимок."""
+        if self.cfg.kind != "finish" or len(key) != 3:
+            return False
+        n = self.store.clear_heat(key)
+        self.store.add_journal(time.time(), "clear", "-".join(map(str, key)), "результаты забега очищены из Контроллера")
+        log.info("забег %s: результаты очищены из Контроллера (%d)", "-".join(map(str, key)), n)
+        cur = getattr(self.state, "current", None) or {}
+        if cur.get("key") == [str(k) for k in key] and cur.get("kind") == "results":
+            self.state.current = {"key": cur["key"], "kind": "start"}
+        msg = self.snapshot_msg()
+        for ws in list(self.clients):
+            asyncio.ensure_future(self._send(ws, msg))
+        return True
+
     # ---------- приём ----------
     def portal_channels(self) -> list[tuple[str, int | None]]:
         """Каналы портала этого Сборщика: finish/finish_board, field/field_board (нужен сектор), reaction."""
@@ -284,6 +299,8 @@ class Collector:
                     if self.portal is not None and k and k != self.portal.key and len(k) < 200:
                         self.portal.set_key(k)
                         log.info("портал: ключ получен от Контроллера")
+                elif msg.get("type") == "clear_heat":        # Контроллер: очистить результаты забега
+                    self.clear_heat(msg.get("key") or [])
                 elif msg.get("type") == "rename":            # Контроллер: своё название («Длина», «Ядро»…)
                     self.rename(str(msg.get("name") or ""))
                 elif msg.get("type") == "profile":           # команда Контроллера: другое мероприятие

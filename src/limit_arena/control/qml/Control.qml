@@ -204,6 +204,58 @@ Rectangle {
         }
     }
 
+    Popup {
+        id: heatsPop
+        property string url: ""
+        property string name: ""
+        property var list: []
+        property var ask: null
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(root.width - 40, 640); height: Math.min(root.height - 60, 620); modal: true; padding: 20
+        background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
+        ColumnLayout {
+            anchors.fill: parent; spacing: 10
+            Text { text: "ЗАБЕГИ С РЕЗУЛЬТАТАМИ · " + heatsPop.name; color: root.ecru; font.family: root.head; font.pixelSize: 18 }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 12
+                   text: "Судья тестово запустил забег и закрыл его в FinishLynx, а результаты остались здесь — очистите забег. "
+                         + "Стартовый протокол остаётся; новые результаты придут из Lynx как обычно." }
+            ListView {
+                Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 6
+                model: heatsPop.list
+                delegate: RowLayout {
+                    width: ListView.view.width; spacing: 8
+                    Text { Layout.fillWidth: true; color: root.ecru; font.pixelSize: 14; elide: Text.ElideRight
+                           text: modelData.name + " · вид " + modelData.event_no + " · раунд " + modelData.round + " · забег " + modelData.heat }
+                    Pill { label: "Очистить"; danger: true; onClicked: { heatsPop.ask = modelData; clearAsk.open() } }
+                }
+            }
+            Text { visible: heatsPop.list.length === 0; color: root.muted; font.pixelSize: 13; text: "Забегов с результатами нет." }
+            RowLayout { Item { Layout.fillWidth: true } Pill { label: "Закрыть"; onClicked: heatsPop.close() } }
+        }
+    }
+    Popup {
+        id: clearAsk
+        anchors.centerIn: Overlay.overlay
+        width: 460; modal: true; padding: 20
+        background: Rectangle { radius: 16; color: root.panel; border.color: root.red }
+        ColumnLayout {
+            anchors.fill: parent; spacing: 12
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.ecru; font.pixelSize: 15
+                   text: heatsPop.ask ? "Очистить результаты: " + heatsPop.ask.name + ", забег " + heatsPop.ask.heat + "?" : "" }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 12
+                   text: "Экраны сразу перестанут их показывать. Запись Lynx (raw) остаётся — данные можно восстановить." }
+            RowLayout {
+                Item { Layout.fillWidth: true }
+                Pill { label: "Отмена"; onClicked: clearAsk.close() }
+                Pill { label: "Очистить"; danger: true
+                       onClicked: { var a = heatsPop.ask;
+                                    control.clearHeat(heatsPop.url, String(a.event_no), String(a.round), String(a.heat));
+                                    heatsPop.list = heatsPop.list.filter(function(x) { return x !== a });
+                                    clearAsk.close() } }
+            }
+        }
+    }
+
     // ---------- «План»: Таблицы · Программа · Расписание · Текст — одно окно с вкладками ----------
     property var plan: ({ target: "", title: "", prog: null, sched: [] })
     function startPlan(tab, t, title, prog, sched) {
@@ -941,6 +993,12 @@ Rectangle {
                     Text { visible: colEdit.visible; anchors.right: parent.right; anchors.rightMargin: 12
                            anchors.verticalCenter: parent.verticalCenter; text: "Enter"; color: root.muted; font.pixelSize: 11 }
                 }
+            }
+            Repeater {                                    // фотофиниш: забеги с результатами — очистить тестовый
+                model: root.collectors.filter(function(c) { return c.kind === "finish" })
+                Pill { height: 30; label: "Забеги · " + modelData.name
+                       onClicked: { heatsPop.url = modelData.url; heatsPop.name = modelData.name;
+                                    heatsPop.list = control.finishHeats(modelData.url); heatsPop.open() } }
             }
         }
 

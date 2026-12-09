@@ -148,8 +148,10 @@ class Outbox:
             n += self.db.execute("DELETE FROM outbox WHERE ch=? AND at<?", (ch, now - ttl)).rowcount
         return n
 
-    def count(self) -> int:
-        return self.db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
+    def count(self, older_than: float | None = None) -> int:
+        if older_than is None:
+            return self.db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
+        return self.db.execute("SELECT COUNT(*) FROM outbox WHERE at<?", (older_than,)).fetchone()[0]
 
     def size(self) -> int:
         return self.db.execute("SELECT COALESCE(SUM(LENGTH(data)),0) FROM outbox").fetchone()[0]
@@ -211,7 +213,9 @@ class PortalLink:
 
     # ---------- состояние для окна ----------
     def status(self) -> dict:
-        q = self.outbox.count()
+        # в пути всегда есть свежие куски (табло 10 раз в секунду) — очередь это то, что ждёт дольше 3 с
+        q_all = self.outbox.count()
+        q = q_all if self.state != "live" else self.outbox.count(older_than=time.time() - 3.0)
         if self.state == "live":
             text = "на связи" + (f", в очереди {q}" if q else "")
         elif self.state == "off":
@@ -229,7 +233,7 @@ class PortalLink:
             level = "yellow"
         if self.state == "off":
             level = "grey"
-        return {"state": self.state, "text": text, "level": level, "queue": q, "overflow": self.overflow,
+        return {"state": self.state, "text": text, "level": level, "queue": q_all, "overflow": self.overflow,
                 "competition": self.competition, "key": mask(self.key), "channels": self.stats}
 
     def set_key(self, key: str, at: float | None = None) -> None:

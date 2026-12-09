@@ -541,6 +541,14 @@ class ControlBridge(QObject):
     def renameCollector(self, url: str, name: str) -> None:
         self.core.rename_collector(url, name)
 
+    @Slot(str, result="QVariant")
+    def finishHeats(self, url: str):
+        return self.core.finish_heats(url)
+
+    @Slot(str, str, str, str, result=bool)
+    def clearHeat(self, url: str, ev: str, rnd: str, heat: str) -> bool:
+        return self.core.clear_heat(url, [ev, rnd, heat])
+
     @Slot(str, str)
     def rename(self, addr: str, name: str) -> None:
         self.core.rename(addr, name)
