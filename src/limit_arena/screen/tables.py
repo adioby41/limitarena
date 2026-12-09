@@ -87,7 +87,7 @@ def heat_table(m: ScreenModel, ev, rnd, heat, kind: str | None = None) -> dict |
                                                              else (1, r["sec"] or 1e9)))
         cells = [_cells(r, r["status"] or r["time"]) for r in rows]
         sub = ("Результаты" if not h.get("official") else "Официальные результаты")
-        cols = [c for c in RUN_COLS if c["key"] != "mark"]
+        cols = [c for c in RUN_COLS if c["key"] not in ("mark", "lane")]   # результаты: дорожка не нужна
     else:
         rows.sort(key=lambda r: int(r["lane"]) if r["lane"].isdigit() else 99)
         cells = [_cells(r, place="") for r in rows]

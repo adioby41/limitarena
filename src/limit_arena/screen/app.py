@@ -512,8 +512,17 @@ class ScreenApp:
 
 
 def _no_flags(v):
-    """Убрать флаги и плашки команд из вида (и из строк таблиц) — фамилиям больше места."""
+    """Убрать флаги и плашки команд из вида (и из строк таблиц) — фамилиям больше места.
+    Таблица большого экрана — без колонки команд (регионов), ширина отходит фамилиям."""
     if isinstance(v, dict):
+        if v.get("mode") == "table" and isinstance(v.get("columns"), list):
+            cols = v["columns"]
+            team = [c for c in cols if c.get("kind") == "team" or c.get("key") == "team"]
+            if team:
+                extra = sum(c.get("w", 0) for c in team)
+                cols = [dict(c, w=c.get("w", 0) + extra) if c.get("kind") == "name" else c
+                        for c in cols if c not in team]
+                v = dict(v, columns=cols)
         return {k: ("" if k in ("flag", "flagLabel") else _no_flags(x)) for k, x in v.items()}
     if isinstance(v, list):
         return [_no_flags(x) for x in v]

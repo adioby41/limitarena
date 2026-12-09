@@ -69,7 +69,7 @@ def test_round_summary_and_final_lineup():
     got = [(r["surname"], r["mark"]) for r in f["rows"]]
     assert got == [("ФАМИЛИЯ10", "Q"), ("ФАМИЛИЯ20", "Q"), ("ФАМИЛИЯ11", "Q"), ("ФАМИЛИЯ21", "Q"),
                    ("ФАМИЛИЯ22", "q"), ("ФАМИЛИЯ12", "q")]
-    assert [c["key"] for c in T.heat_table(m, "5", "1", "2")["columns"]][:2] == ["place", "lane"]
+    assert [c["key"] for c in T.heat_table(m, "5", "1", "2")["columns"]][:2] == ["place", "bib"]   # результаты — без дорожки
     assert T.catalog(m)[0]["heats"] == ["1", "2"]
 
 
