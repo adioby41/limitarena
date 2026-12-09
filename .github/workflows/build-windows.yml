@@ -3,39 +3,49 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+concurrency:                       # собирается только последнее изменение
+  group: build-windows
+  cancel-in-progress: true
 permissions:
   contents: write
 jobs:
   build:
-    runs-on: windows-latest
+    # своя машина (self-hosted runner с меткой limit): облачные минуты GitHub для Беларуси не оплатить
+    runs-on: [self-hosted, Windows, limit]
     env:
       PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      # Python 3.12 ставит setup-runner.ps1; сборка — в своём venv (служба раннера без прав администратора)
+      - name: Python venv
+        shell: pwsh
+        run: |
+          $py = (& py -3.12 -c "import sys; print(sys.executable)")
+          if (-not $py) { throw "Нет Python 3.12 — запустите setup-runner.ps1 ещё раз" }
+          & $py -m venv "$env:RUNNER_TEMP\venv"
+          Add-Content $env:GITHUB_PATH "$env:RUNNER_TEMP\venv\Scripts"
       - name: Install
+        shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          pip install -e .[dev,screen] pyinstaller
+          python -m pip install -e .[dev,screen] pyinstaller
       - name: Version
-        shell: bash
+        shell: pwsh
         run: |
-          VER="$(tr -d '[:space:]' < VERSION).${GITHUB_RUN_NUMBER}"
-          echo "__version__ = \"$VER\"" > src/limit_arena/_version.py
-          echo "VER=$VER" >> "$GITHUB_ENV"
-          echo "Версия $VER"
+          $VER = "$((Get-Content VERSION -Raw).Trim()).$env:GITHUB_RUN_NUMBER"
+          Set-Content -Encoding utf8 src/limit_arena/_version.py "__version__ = `"$VER`""
+          Add-Content $env:GITHUB_ENV "VER=$VER"
+          Write-Host "Версия $VER"
       - name: Tests
-        shell: bash
+        shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
         # окна Qt проверяются отдельными запусками: в общем процессе с сетевыми тестами
         # их фоновые потоки на Windows изредка роняли Qt при сборке мусора
         run: |
-          python -m pytest -q --ignore=tests/test_screen_qml.py --ignore=tests/test_control_qml.py
-          python -m pytest -q tests/test_screen_qml.py
-          python -m pytest -q tests/test_control_qml.py
+          python -m pytest -q --ignore=tests/test_screen_qml.py --ignore=tests/test_control_qml.py; if ($LASTEXITCODE) { exit 1 }
+          python -m pytest -q tests/test_screen_qml.py; if ($LASTEXITCODE) { exit 1 }
+          python -m pytest -q tests/test_control_qml.py; if ($LASTEXITCODE) { exit 1 }
       - name: Build LimitCollector
         run: >
           pyinstaller --noconfirm --clean --onedir --name LimitCollector --windowed --icon packaging/icons/collector.ico
@@ -95,8 +105,9 @@ jobs:
         # собирается всегда (проверка), в релиз выкладывается с версии 1.0
         shell: pwsh
         run: |
-          choco install innosetup -y --no-progress | Out-Null
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { winget install --id JRSoftware.InnoSetup -e --silent --accept-package-agreements --accept-source-agreements | Out-Null }
+          if (-not (Test-Path $iscc)) { Write-Host "Inno Setup не установлен — установщик пропущен"; exit 0 }
           & $iscc "/DAPPVER=$env:VER" packaging/installer.iss
           if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
           Get-ChildItem dist/LIMIT_Arena_Setup_*.exe
@@ -146,13 +157,14 @@ jobs:
           Set-Content -Encoding utf8 "LIMIT_Keys/ПРОЧТИ.txt" "LIMIT Ключи v$env:VER — только для владельца. Положите рядом limit_owner.key и запустите LimitKeys.exe."
           Compress-Archive -Path LIMIT_Keys -DestinationPath "LIMIT_Keys_v$env:VER.zip" -Force
       - name: Publish release "latest"
-        shell: bash
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          SETUP=""; [[ "$VER" != 0.* && -f "dist/LIMIT_Arena_Setup_v$VER.exe" ]] && SETUP="dist/LIMIT_Arena_Setup_v$VER.exe"
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest LIMIT_Arena_v$VER.zip LIMIT_Collector_v$VER.zip LIMIT_Screen_v$VER.zip LIMIT_Control_v$VER.zip LIMIT_Portal_v$VER.zip LIMIT_Keys_v$VER.zip $SETUP \
-            --title "LIMIT Арена v$VER" \
-            --notes "Версия $VER (коммит ${GITHUB_SHA::7}). Всё сразу — LIMIT_Arena. По отдельности: LIMIT_Collector — Сборщик (компьютер с Lynx), LIMIT_Screen — Экран (компьютер у табло), LIMIT_Arena_Setup (с v1.0) — установщик (выбрать, что ставить на этот компьютер; ярлыки и брандмауэр сами). LIMIT_Control — Контроллер (ноутбук оператора). LIMIT_Portal — только отправка Lynx на портал БФЛА (без экранов, без ключа LIMIT). LIMIT_Keys — генератор ключей, только для владельца. Source code не нужен. Инструкция — НАСТРОЙКА.txt." \
-            --target "$GITHUB_SHA"
+          $files = @("LIMIT_Arena_v$env:VER.zip", "LIMIT_Collector_v$env:VER.zip", "LIMIT_Screen_v$env:VER.zip",
+                     "LIMIT_Control_v$env:VER.zip", "LIMIT_Portal_v$env:VER.zip", "LIMIT_Keys_v$env:VER.zip")
+          if (-not $env:VER.StartsWith("0.") -and (Test-Path "dist/LIMIT_Arena_Setup_v$env:VER.exe")) { $files += "dist/LIMIT_Arena_Setup_v$env:VER.exe" }
+          gh release delete latest --yes --cleanup-tag 2>$null
+          $notes = "Версия $env:VER (коммит $($env:GITHUB_SHA.Substring(0,7))). Всё сразу — LIMIT_Arena. По отдельности: LIMIT_Collector — Сборщик (компьютер с Lynx), LIMIT_Screen — Экран (компьютер у табло), LIMIT_Arena_Setup (с v1.0) — установщик. LIMIT_Control — Контроллер (ноутбук оператора). LIMIT_Portal — только отправка Lynx на портал БФЛА (без экранов, без ключа LIMIT). LIMIT_Keys — генератор ключей, только для владельца. Source code не нужен. Инструкция — НАСТРОЙКА.txt."
+          gh release create latest @files --title "LIMIT Арена v$env:VER" --notes $notes --target $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw "release failed" }
