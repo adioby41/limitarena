@@ -1,26 +1,58 @@
-﻿; LIMIT Арена — установщик (Inno Setup 6). Собирается в CI: iscc /DAPPVER=1.0.x installer.iss
-; Ставит три программы (можно выбрать), ярлыки в «Пуск» и на рабочий стол, правила брандмауэра Windows
-; (экраны и Сборщики сразу видны в сети). Данные и настройки пишутся рядом с программами — папке даны права.
+﻿; LIMIT Арена — установщик одной программы (Inno Setup 6). Собирается в CI три раза:
+;   iscc /DAPPVER=1.0.x /DPART=control   installer.iss  -> LIMIT_Control_Setup
+;   iscc /DAPPVER=1.0.x /DPART=screen    installer.iss  -> LIMIT_Screen_Setup
+;   iscc /DAPPVER=1.0.x /DPART=collector installer.iss  -> LIMIT_Collector_Setup
+; У каждой программы свой AppId: ставятся и удаляются независимо, в одну папку LIMIT Arena.
+; Ярлыки в «Пуск» и на рабочий стол, правило брандмауэра. Данные пишутся рядом с программой — папке даны права.
 
 #ifndef APPVER
-  #define APPVER "0.9"
+  #define APPVER "1.0"
+#endif
+#ifndef PART
+  #define PART "control"
 #endif
 #define SRC "..\LIMIT_Arena"
 
+#if PART == "control"
+  #define ID "{{6E1A3C52-8D7B-4C1F-9B2E-4A7D1E0C5F31}"
+  #define TITLE "LIMIT Контроллер"
+  #define DIR "Controller"
+  #define EXE "LimitControl.exe"
+  #define ZIPNAME "Control"
+  #define FW "LIMIT Arena Control"
+#elif PART == "screen"
+  #define ID "{{2B7F0E44-1C9A-4E63-8D25-7A1C3E9B6F02}"
+  #define TITLE "LIMIT Экран"
+  #define DIR "Screen"
+  #define EXE "LimitScreen.exe"
+  #define ZIPNAME "Screen"
+  #define FW "LIMIT Arena Screen"
+#else
+  #define ID "{{9D4C61A8-5E2B-4F17-A3C0-6B8E2D1F7A93}"
+  #define TITLE "LIMIT Сборщик"
+  #define DIR "Collector"
+  #define EXE "LimitCollector.exe"
+  #define ZIPNAME "Collector"
+  #define FW "LIMIT Arena Collector"
+#endif
+
 [Setup]
-AppId={{6E1A3C52-8D7B-4C1F-9B2E-4A7D1E0C5F31}
-AppName=LIMIT Арена
+AppId={#ID}
+AppName={#TITLE}
 AppVersion={#APPVER}
-AppVerName=LIMIT Арена {#APPVER}
+AppVerName={#TITLE} {#APPVER}
 AppPublisher=Белорусская федерация лёгкой атлетики
 DefaultDirName={autopf}\LIMIT Arena
 DefaultGroupName=LIMIT Арена
 DisableProgramGroupPage=yes
+DisableDirPage=auto
+UsePreviousAppDir=yes
 PrivilegesRequired=admin
 OutputDir=..\dist
-OutputBaseFilename=LIMIT_Arena_Setup_v{#APPVER}
-SetupIconFile=icons\control.ico
-UninstallDisplayIcon={app}\Controller\LimitControl.exe
+OutputBaseFilename=LIMIT_{#ZIPNAME}_Setup_v{#APPVER}
+SetupIconFile=icons\{#PART}.ico
+UninstallDisplayIcon={app}\{#DIR}\{#EXE}
+UninstallFilesDir={app}\{#DIR}\uninstall
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -30,50 +62,38 @@ CloseApplications=yes
 [Languages]
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
-[Types]
-Name: "full"; Description: "Всё (Контроллер, Экран, Сборщик)"
-Name: "screen"; Description: "Только Экран (ноутбук табло)"
-Name: "collector"; Description: "Сборщик + Экран (ноутбук Lynx)"
-Name: "custom"; Description: "Выбрать"; Flags: iscustom
-
-[Components]
-Name: "control"; Description: "Контроллер — оператор"; Types: full
-Name: "screen"; Description: "Экран — табло, ТВ, большой экран"; Types: full screen collector
-Name: "collector"; Description: "Сборщик — рядом с FinishLynx / FieldLynx"; Types: full collector
-
 [Tasks]
-Name: "desktop"; Description: "Ярлыки на рабочем столе"
-Name: "firewall"; Description: "Разрешить в брандмауэре Windows (экраны и Сборщики видны в сети)"
+Name: "desktop"; Description: "Ярлык на рабочем столе"
+Name: "firewall"; Description: "Разрешить в брандмауэре Windows (видно в сети)"
 
 [Dirs]
-Name: "{app}"; Permissions: users-modify
+Name: "{app}\{#DIR}"; Permissions: users-modify
 
 [Files]
-Source: "{#SRC}\Controller\*"; DestDir: "{app}\Controller"; Components: control; Flags: recursesubdirs ignoreversion
-Source: "{#SRC}\Screen\*"; DestDir: "{app}\Screen"; Components: screen; Flags: recursesubdirs ignoreversion
-Source: "{#SRC}\Collector\*"; DestDir: "{app}\Collector"; Components: collector; Flags: recursesubdirs ignoreversion
-Source: "{#SRC}\Docs\*"; DestDir: "{app}\Docs"; Flags: ignoreversion
+Source: "{#SRC}\{#DIR}\*"; DestDir: "{app}\{#DIR}"; Flags: recursesubdirs ignoreversion
+Source: "{#SRC}\Docs\*"; DestDir: "{app}\Docs"; Flags: ignoreversion sharedfile
 
 [Icons]
-Name: "{group}\LIMIT Controller"; Filename: "{app}\Controller\LimitControl.exe"; WorkingDir: "{app}\Controller"; Components: control
-Name: "{group}\LIMIT Screen"; Filename: "{app}\Screen\LimitScreen.exe"; Parameters: "--mode full"; WorkingDir: "{app}\Screen"; Components: screen
-Name: "{group}\LIMIT Screen Big"; Filename: "{app}\Screen\LimitScreen.exe"; Parameters: "--mode full --layout big --home big"; WorkingDir: "{app}\Screen"; Components: screen
-Name: "{group}\LIMIT Screen LED"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\Screen\Screen_LED.vbs"""; WorkingDir: "{app}\Screen"; IconFilename: "{app}\Screen\LimitScreen.exe"; Components: screen
-Name: "{group}\LIMIT Screen Ruler"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\Screen\Screen_Ruler.vbs"""; WorkingDir: "{app}\Screen"; IconFilename: "{app}\Screen\LimitScreen.exe"; Components: screen
-Name: "{group}\LIMIT Collector"; Filename: "{app}\Collector\LimitCollector.exe"; WorkingDir: "{app}\Collector"; Components: collector
+#if PART == "control"
+Name: "{group}\LIMIT Controller"; Filename: "{app}\Controller\LimitControl.exe"; WorkingDir: "{app}\Controller"
+Name: "{autodesktop}\LIMIT Controller"; Filename: "{app}\Controller\LimitControl.exe"; WorkingDir: "{app}\Controller"; Tasks: desktop
+#elif PART == "screen"
+Name: "{group}\LIMIT Screen"; Filename: "{app}\Screen\LimitScreen.exe"; Parameters: "--mode full"; WorkingDir: "{app}\Screen"
+Name: "{group}\LIMIT Screen Big"; Filename: "{app}\Screen\LimitScreen.exe"; Parameters: "--mode full --layout big --home big"; WorkingDir: "{app}\Screen"
+Name: "{group}\LIMIT Screen LED"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\Screen\Screen_LED.vbs"""; WorkingDir: "{app}\Screen"; IconFilename: "{app}\Screen\LimitScreen.exe"
+Name: "{group}\LIMIT Screen Ruler"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\Screen\Screen_Ruler.vbs"""; WorkingDir: "{app}\Screen"; IconFilename: "{app}\Screen\LimitScreen.exe"
+Name: "{autodesktop}\LIMIT Screen"; Filename: "{app}\Screen\LimitScreen.exe"; Parameters: "--mode full"; WorkingDir: "{app}\Screen"; Tasks: desktop
+#else
+Name: "{group}\LIMIT Collector"; Filename: "{app}\Collector\LimitCollector.exe"; WorkingDir: "{app}\Collector"
+Name: "{group}\LIMIT Collector ReacTime"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\Collector\Collector_ReacTime.vbs"""; WorkingDir: "{app}\Collector"; IconFilename: "{app}\Collector\LimitCollector.exe"
+Name: "{autodesktop}\LIMIT Collector"; Filename: "{app}\Collector\LimitCollector.exe"; WorkingDir: "{app}\Collector"; Tasks: desktop
+#endif
 Name: "{group}\Docs — SETUP (как подключить Lynx)"; Filename: "{app}\Docs\SETUP.txt"
-Name: "{group}\Удалить LIMIT Арену"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\LIMIT Controller"; Filename: "{app}\Controller\LimitControl.exe"; WorkingDir: "{app}\Controller"; Components: control; Tasks: desktop
-Name: "{autodesktop}\LIMIT Screen"; Filename: "{app}\Screen\LimitScreen.exe"; Parameters: "--mode full"; WorkingDir: "{app}\Screen"; Components: screen; Tasks: desktop
-Name: "{autodesktop}\LIMIT Collector"; Filename: "{app}\Collector\LimitCollector.exe"; WorkingDir: "{app}\Collector"; Components: collector; Tasks: desktop
+Name: "{group}\Удалить {#TITLE}"; Filename: "{uninstallexe}"
 
 [Run]
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""LIMIT Arena Control"" dir=in action=allow program=""{app}\Controller\LimitControl.exe"" enable=yes profile=any"; Flags: runhidden; Components: control; Tasks: firewall
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""LIMIT Arena Screen"" dir=in action=allow program=""{app}\Screen\LimitScreen.exe"" enable=yes profile=any"; Flags: runhidden; Components: screen; Tasks: firewall
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""LIMIT Arena Collector"" dir=in action=allow program=""{app}\Collector\LimitCollector.exe"" enable=yes profile=any"; Flags: runhidden; Components: collector; Tasks: firewall
-Filename: "{app}\Controller\LimitControl.exe"; Description: "Запустить Контроллер"; Flags: nowait postinstall skipifsilent; Components: control
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FW}"" dir=in action=allow program=""{app}\{#DIR}\{#EXE}"" enable=yes profile=any"; Flags: runhidden; Tasks: firewall
+Filename: "{app}\{#DIR}\{#EXE}"; Description: "Запустить {#TITLE}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""LIMIT Arena Control"""; Flags: runhidden; RunOnceId: "fwc"
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""LIMIT Arena Screen"""; Flags: runhidden; RunOnceId: "fws"
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""LIMIT Arena Collector"""; Flags: runhidden; RunOnceId: "fwl"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#FW}"""; Flags: runhidden; RunOnceId: "fw"

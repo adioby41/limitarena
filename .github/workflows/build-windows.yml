@@ -105,9 +105,11 @@ jobs:
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { winget install --id JRSoftware.InnoSetup -e --silent --accept-package-agreements --accept-source-agreements | Out-Null }
           if (-not (Test-Path $iscc)) { if ($env:VER.StartsWith("0.")) { Write-Host "Inno Setup не установлен — установщик пропущен"; exit 0 } else { throw "Inno Setup не установлен — без установщика релиз 1.x не выкладывается" } }
-          & $iscc "/DAPPVER=$env:VER" packaging/installer.iss
-          if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
-          Get-ChildItem dist/LIMIT_Arena_Setup_*.exe
+          foreach ($part in "control", "screen", "collector") {
+            & $iscc "/DAPPVER=$env:VER" "/DPART=$part" packaging/installer.iss
+            if ($LASTEXITCODE -ne 0) { throw "installer $part build failed" }
+          }
+          Get-ChildItem dist/LIMIT_*_Setup_*.exe
       - name: Smoke test (exe start)
         shell: pwsh
         env:
@@ -160,8 +162,8 @@ jobs:
         run: |
           $files = @("LIMIT_Arena_v$env:VER.zip", "LIMIT_Collector_v$env:VER.zip", "LIMIT_Screen_v$env:VER.zip",
                      "LIMIT_Control_v$env:VER.zip", "LIMIT_Portal_v$env:VER.zip", "LIMIT_Keys_v$env:VER.zip")
-          if (-not $env:VER.StartsWith("0.") -and (Test-Path "dist/LIMIT_Arena_Setup_v$env:VER.exe")) { $files += "dist/LIMIT_Arena_Setup_v$env:VER.exe" }
+          if (-not $env:VER.StartsWith("0.")) { foreach ($n in "Control", "Screen", "Collector") { $x = "dist/LIMIT_${n}_Setup_v$env:VER.exe"; if (Test-Path $x) { $files += $x } } }
           gh release delete latest --yes --cleanup-tag 2>$null
-          $notes = "Версия $env:VER (коммит $($env:GITHUB_SHA.Substring(0,7))). Всё сразу — LIMIT_Arena. По отдельности: LIMIT_Collector — Сборщик (компьютер с Lynx), LIMIT_Screen — Экран (компьютер у табло), LIMIT_Arena_Setup — установщик (Windows, выбор программ, ярлыки). LIMIT_Control — Контроллер (ноутбук оператора). LIMIT_Portal — только отправка Lynx на портал БФЛА (без экранов, без ключа LIMIT). LIMIT_Keys — генератор ключей, только для владельца. Source code не нужен. Инструкции — в папке Docs."
+          $notes = "Версия $env:VER (коммит $($env:GITHUB_SHA.Substring(0,7))). Всё сразу — LIMIT_Arena. По отдельности: LIMIT_Collector — Сборщик (компьютер с Lynx), LIMIT_Screen — Экран (компьютер у табло), Установщики по отдельности: LIMIT_Control_Setup, LIMIT_Screen_Setup, LIMIT_Collector_Setup. LIMIT_Control — Контроллер (ноутбук оператора). LIMIT_Portal — только отправка Lynx на портал БФЛА (без экранов, без ключа LIMIT). LIMIT_Keys — генератор ключей, только для владельца. Source code не нужен. Инструкции — в папке Docs."
           gh release create latest @files --title "LIMIT Арена v$env:VER" --notes $notes --target $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw "release failed" }
