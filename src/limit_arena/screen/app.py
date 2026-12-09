@@ -24,6 +24,9 @@ from .client import CollectorClient
 from .model import ScreenModel
 from .power import keep_awake
 
+# обычное окно Windows с заголовком: перетащить, свернуть, развернуть, закрыть (явно — иначе бывает без рамки)
+_DECORATED = (Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinMaxButtonsHint
+              | Qt.WindowCloseButtonHint)
 log = logging.getLogger("screen")
 
 
@@ -104,7 +107,7 @@ class ScreenApp:
 
         self.out = make_view(self.sv, layout, background, transparent=(mode == "overlay"), media_dir=cache_dir)
         self.out.setTitle(f"LIMIT Экран v{_ver()}")
-        flags = Qt.Window if mode == "window" else Qt.FramelessWindowHint
+        flags = _DECORATED if mode == "window" else Qt.FramelessWindowHint
         if mode in ("led", "overlay"):
             flags |= Qt.WindowStaysOnTopHint | Qt.Tool
         if mode == "overlay":
@@ -147,7 +150,7 @@ class ScreenApp:
 
     # ---------- предпросмотр ----------
     def _apply_pv_flags(self) -> None:
-        f = Qt.Window | (Qt.WindowStaysOnTopHint if self.pv_on_top else Qt.Widget)
+        f = _DECORATED | (Qt.WindowStaysOnTopHint if self.pv_on_top else Qt.Widget)
         self.pv.setFlags(f)
         state = "поверх окон" if self.pv_on_top else "обычное окно"
         self.pv.setTitle(f"LIMIT Экран v{_ver()} — предпросмотр · {state} (T)")
@@ -173,7 +176,7 @@ class ScreenApp:
         g = s.availableGeometry()
         base = {"compact": (672, 336), "ruler": (1344, 134)}.get(self.layout, (960, 540))
         w, h = min(base[0], g.width() - 40), min(base[1], g.height() - 80)
-        self.out.setFlags(Qt.Window)
+        self.out.setFlags(_DECORATED)
         self.out.setGeometry(QRect(g.x() + (g.width() - w) // 2, g.y() + (g.height() - h) // 2, w, h))
         self.out.showNormal()
 
