@@ -10,20 +10,15 @@ permissions:
   contents: write
 jobs:
   build:
-    # своя машина (self-hosted runner с меткой limit): облачные минуты GitHub для Беларуси не оплатить
-    runs-on: [self-hosted, Windows, limit]
+    # репозиторий публичный — облачная сборка GitHub бесплатна; своя машина: [self-hosted, Windows, limit]
+    runs-on: windows-latest
     env:
       PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
-      # Python 3.12 ставит setup-runner.ps1; сборка — в своём venv (служба раннера без прав администратора)
-      - name: Python venv
-        shell: pwsh
-        run: |
-          $py = (& py -3.12 -c "import sys; print(sys.executable)")
-          if (-not $py) { throw "Нет Python 3.12 — запустите setup-runner.ps1 ещё раз" }
-          & $py -m venv "$env:RUNNER_TEMP\venv"
-          Add-Content $env:GITHUB_PATH "$env:RUNNER_TEMP\venv\Scripts"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Install
         shell: pwsh
         run: |
