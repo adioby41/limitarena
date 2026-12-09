@@ -254,3 +254,28 @@ def test_short_race_unchanged(tmp_path):
     assert m.view(now=111.0)["mode"] == "finish"
     run_to(125.0)
     assert m.view(now=125.0)["mode"] != "chase"
+
+
+def test_finish_clock_started_mid_way_or_corrected_from_picture(tmp_path):
+    """Время запущено «с ходу» (не с нуля) или исправлено с картинки на идущих часах — это старт."""
+    col = Collector(Config(home=tmp_path, kind="finish", raw=False))
+    m = ScreenModel()
+    m.apply(json.loads(col.snapshot_msg()), now=0)
+    m.connected = True
+
+    def feed(ch, text, t):
+        items = col.feed(ch, text.encode("utf-16le"))
+        m.apply({"type": "delta", "items": items}, now=t)
+
+    start = [{"lane": 4, "bib": "301", "name": "ПЕТРОВ", "team": "Минск"}]
+    res = [dict(start[0], place=1, time="10.21")]
+    feed("results", demo.finish_page("Results", "ОФИЦИАЛЬНЫЕ", "100 м", "", 1, 1, 1, res), 1.0)
+    t = 30.0
+    for i in range(20):                                      # часы идут с 47.0 после паузы — старт
+        feed("timer", demo.finish_time(f"{47 + i * 0.1:.1f}"), t + i * 0.1)
+    assert m.view(now=t + 2.0)["mode"] == "clock"
+    started = m.clock_started_at
+    t2 = t + 5.0                                             # исправили старт с картинки: 51.9 -> 3.4
+    feed("timer", demo.finish_time("51.9"), t2)
+    feed("timer", demo.finish_time("3.4"), t2 + 0.1)
+    assert m.clock_started_at > started and m.view(now=t2 + 0.2)["clockText"] == "3.4"
