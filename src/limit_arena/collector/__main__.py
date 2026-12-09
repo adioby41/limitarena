@@ -290,7 +290,7 @@ def main(argv: list[str] | None = None) -> None:
         from .window import run_in_window
         from .. import __version__
         argv = [x for x in argv if x != "--window"]
-        return run_in_window(lambda: _main(argv), __version__)
+        return run_in_window(lambda: _main(argv), __version__, key=" ".join(argv) or "auto")
     return _main(argv)
 
 

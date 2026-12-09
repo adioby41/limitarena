@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> None:
 
     if sys.stdout is None or a.window:
         from .window import run_in_window
-        return run_in_window(work, __version__, title="LIMIT Портал")
+        return run_in_window(work, __version__, title="LIMIT Портал", key=" ".join(argv) or "auto")
     work()
 
 

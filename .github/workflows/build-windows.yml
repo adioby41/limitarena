@@ -44,11 +44,11 @@ jobs:
       - name: Build LimitCollector
         run: >
           pyinstaller --noconfirm --clean --onedir --name LimitCollector --windowed --icon packaging/icons/collector.ico
-          --hidden-import PySide6.QtWidgets --paths src packaging/collector_entry.py
+          --hidden-import PySide6.QtWidgets --hidden-import PySide6.QtNetwork --paths src packaging/collector_entry.py
       - name: Build LimitPortal
         run: >
           pyinstaller --noconfirm --clean --onedir --name LimitPortal --windowed --icon packaging/icons/collector.ico
-          --hidden-import PySide6.QtWidgets --paths src packaging/uplink_entry.py
+          --hidden-import PySide6.QtWidgets --hidden-import PySide6.QtNetwork --paths src packaging/uplink_entry.py
       - name: Build LimitScreen
         run: >
           pyinstaller --noconfirm --clean --onedir --name LimitScreen --windowed --icon packaging/icons/screen.ico

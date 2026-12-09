@@ -31,7 +31,9 @@ def set_key_sink(fn: Callable[[str], str] | None) -> None:
         _key_sink.append(fn)
 
 
-def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT Сборщик") -> None:
+def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT Сборщик", key: str = "") -> None:
+    """key — один экземпляр на ключ: повторный запуск с тем же ключом показывает окно уже запущенного
+    и выходит (иначе второй процесс работал бы в фоне без окна)."""
     from PySide6.QtCore import QFileInfo, QObject, Qt, QTimer, Signal
     from PySide6.QtGui import QFont
     from PySide6.QtWidgets import (QApplication, QFileIconProvider, QHBoxLayout, QLabel, QLineEdit,
@@ -40,6 +42,19 @@ def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT С
     from ..winapp import set_app_id
     set_app_id("Portal" if "Портал" in title else "Collector")
     app = QApplication.instance() or QApplication(sys.argv[:1])
+    from PySide6.QtNetwork import QLocalServer, QLocalSocket
+    import hashlib
+    import getpass
+    sock_name = "limit-" + hashlib.sha1(f"{title}|{key}|{getpass.getuser()}".encode()).hexdigest()[:16]
+    if key:
+        probe = QLocalSocket()
+        probe.connectToServer(sock_name)
+        if probe.waitForConnected(500):              # уже запущен — показать его окно и выйти
+            probe.write(b"show\n")
+            probe.flush()
+            probe.waitForBytesWritten(500)
+            probe.disconnectFromServer()
+            return
 
     class Pipe(QObject):
         line = Signal(str)
@@ -236,8 +251,32 @@ def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT С
             logging.getLogger("collector").exception("Сборщик упал")
             set_status("Ошибка — см. журнал выше. Закройте окно и запустите снова.")
 
+    def bring_up():
+        """Окно — на видимый экран (монитор отключили / окно ушло за край) и наверх."""
+        from PySide6.QtGui import QGuiApplication
+        geo = w.frameGeometry()
+        if not any(sc.availableGeometry().intersects(geo) for sc in QGuiApplication.screens()):
+            ag = QGuiApplication.primaryScreen().availableGeometry()
+            w.move(ag.x() + (ag.width() - w.width()) // 2, ag.y() + (ag.height() - w.height()) // 2)
+        w.showNormal()
+        w.raise_()
+        w.activateWindow()
+
+    server = None
+    if key:
+        QLocalServer.removeServer(sock_name)             # хвост от упавшего процесса
+        server = QLocalServer(w)
+        if server.listen(sock_name):
+            def on_conn():
+                c = server.nextPendingConnection()
+                if c is not None:
+                    c.disconnected.connect(c.deleteLater)
+                    bring_up()
+            server.newConnection.connect(on_conn)
+
     threading.Thread(target=runner, daemon=True).start()
     w.show()
+    bring_up()
     from ..winapp import exe_icon
     exe_icon(w.windowHandle())
     app.exec()
