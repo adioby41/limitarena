@@ -462,7 +462,7 @@ class Collector:
                     "и его Settings... (Auto Display / Output Athlete Timer).")
         return ("Проверьте: 1) не подключена ли к этому порту другая программа (Табло/ResulTV, "
                 "портал) — Lynx может отдавать данные только первому; 2) у табло включены "
-                "Auto Display и статус «Отображает». Надёжнее режим connect (Сборщик.vbs).")
+                "Auto Display и статус «Отображает». Надёжнее режим connect (Collector.vbs).")
 
     async def watch(self, every: float = 15.0, silent_after: float = 30.0) -> None:
         """Раз в 15 сек — короткий статус в окне; предупреждение, если Lynx

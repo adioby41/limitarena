@@ -27,3 +27,43 @@ def exe_icon(window) -> None:
             user32.SendMessageW(hwnd, 0x0080, 0, small)    # ICON_SMALL
     except Exception:
         pass
+
+
+# с v1.0 папки программ по-английски; данные (ключи, базы, медиа, настройки экранов) — из старых папок
+_OLD_DIR = {"Controller": "Контроллер", "Collector": "Сборщик", "Screen": "Экран"}
+_SKIP_SUFFIX = {".exe", ".dll", ".vbs", ".txt", ".lss", ".bat", ".pyd"}
+_SKIP_NAME = {"_internal", "logs"}
+
+
+def migrate_home(home) -> None:
+    """Папка Controller/Collector/Screen рядом со старой Контроллер/Сборщик/Экран: один раз переносит
+    из старой то, чего в новой нет (limit.key, portal.key, data, media, big/led/ruler…). Программы,
+    запуск и инструкции не трогает. Старая папка остаётся как была."""
+    import shutil
+    from pathlib import Path
+    home = Path(home)
+    old = home.parent / _OLD_DIR.get(home.name, "")
+    mark = home / ".migrated"
+    if home.name not in _OLD_DIR or not old.is_dir() or mark.exists():
+        return
+    try:
+        for p in old.iterdir():
+            if p.name in _SKIP_NAME or p.suffix.lower() in _SKIP_SUFFIX or (home / p.name).exists():
+                continue
+            if p.is_dir():
+                shutil.copytree(p, home / p.name)
+            else:
+                shutil.copy2(p, home / p.name)
+        mark.write_text(f"из {old}\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def exe_home():
+    """Portable: всё хранится в папке рядом с .exe; при первом запуске v1.0 — перенос из старой папки."""
+    from pathlib import Path
+    if getattr(sys, "frozen", False):
+        home = Path(sys.executable).resolve().parent
+        migrate_home(home)
+        return home
+    return Path.cwd()

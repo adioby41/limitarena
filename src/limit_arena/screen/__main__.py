@@ -16,9 +16,8 @@ log = logging.getLogger("screen")
 
 
 def home_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
-    return Path.cwd()
+    from ..winapp import exe_home
+    return exe_home()
 
 
 def parse_geometry(text: str | None) -> tuple[int, int, int, int] | None:

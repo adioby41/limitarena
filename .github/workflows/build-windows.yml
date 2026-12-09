@@ -27,7 +27,10 @@ jobs:
       - name: Version
         shell: pwsh
         run: |
-          $VER = "$((Get-Content VERSION -Raw).Trim()).$env:GITHUB_RUN_NUMBER"
+          # VERSION: «1.0 120» — этап и номер сборки CI, с которой он начался (первая сборка этапа = x.y.0)
+          $v = (Get-Content VERSION -Raw).Trim().Split(" ")
+          $n = [int]$env:GITHUB_RUN_NUMBER - $(if ($v.Count -gt 1) { [int]$v[1] } else { 0 })
+          $VER = "$($v[0]).$([Math]::Max(0, $n))"
           Set-Content -Encoding utf8 src/limit_arena/_version.py "__version__ = `"$VER`""
           Add-Content $env:GITHUB_ENV "VER=$VER"
           Write-Host "Версия $VER"
@@ -74,35 +77,34 @@ jobs:
       - name: Assemble kit
         shell: pwsh
         run: |
-          # каждая программа — своя папка: на компьютер ставим только то, что на нём работает
-          $C = "LIMIT_Arena/Сборщик"; $S = "LIMIT_Arena/Экран"; $K = "LIMIT_Arena/Контроллер"
+          # каждая программа — своя папка (имена по-английски): программа и её запуск .vbs; инструкции — в Docs
+          $C = "LIMIT_Arena/Collector"; $S = "LIMIT_Arena/Screen"; $K = "LIMIT_Arena/Controller"; $D = "LIMIT_Arena/Docs"
           # «LIMIT Портал» — отдельный комплект: только Lynx -> портал БФЛА, без экранов и без ключа LIMIT
-          $P = "LIMIT_Portal"; New-Item -ItemType Directory -Force $P | Out-Null
+          $P = "LIMIT_Portal"; New-Item -ItemType Directory -Force $P, "$P/Docs" | Out-Null
           Copy-Item -Recurse -Force dist/LimitPortal/* $P/
           Copy-Item lynx_scripts/*.lss $P/
-          Copy-Item packaging/kit/ПОРТАЛ.txt, packaging/kit/НАСТРОЙКА.txt $P/
-          Set-Content -Encoding utf8 "$P/ВЕРСИЯ.txt" "LIMIT Портал v$env:VER"
-          foreach ($d in $C, $S, $K) { New-Item -ItemType Directory -Force $d | Out-Null }
+          Copy-Item packaging/kit/PORTAL.txt, packaging/kit/SETUP.txt "$P/Docs/"
+          Set-Content -Encoding utf8 "$P/Docs/VERSION.txt" "LIMIT Портал v$env:VER"
+          foreach ($d in $C, $S, $K, $D) { New-Item -ItemType Directory -Force $d | Out-Null }
           Copy-Item -Recurse -Force dist/LimitCollector/* $C/
           Copy-Item -Recurse -Force dist/LimitScreen/* $S/
           Copy-Item -Recurse -Force dist/LimitControl/* $K/
           Copy-Item lynx_scripts/*.lss $C/
           Copy-Item tools/limit_power.bat $C/
           Copy-Item tools/limit_power.bat $S/
-          Copy-Item packaging/kit/Сборщик*.vbs $C/
-          Copy-Item packaging/kit/Экран*.vbs, packaging/kit/Демо_экран*.vbs $S/
-          Copy-Item packaging/kit/Контроллер.vbs $K/
-          foreach ($d in $C, $S, $K) { Copy-Item packaging/kit/НАСТРОЙКА.txt $d/ }
-          foreach ($d in "LIMIT_Arena", $C, $S, $K) { Set-Content -Encoding utf8 "$d/ВЕРСИЯ.txt" "LIMIT Арена v$env:VER" }
-          Copy-Item packaging/kit/НАСТРОЙКА.txt LIMIT_Arena/
-          Copy-Item README.md LIMIT_Arena/README.txt
+          Copy-Item packaging/kit/Collector*.vbs $C/
+          Copy-Item packaging/kit/Screen*.vbs $S/
+          Copy-Item packaging/kit/Controller.vbs $K/
+          Copy-Item packaging/kit/SETUP.txt, packaging/kit/PORTAL.txt $D/
+          Copy-Item README.md "$D/README.txt"
+          Set-Content -Encoding utf8 "$D/VERSION.txt" "LIMIT Арена v$env:VER"
       - name: Build installer (Inno Setup)
         # собирается всегда (проверка), в релиз выкладывается с версии 1.0
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { winget install --id JRSoftware.InnoSetup -e --silent --accept-package-agreements --accept-source-agreements | Out-Null }
-          if (-not (Test-Path $iscc)) { Write-Host "Inno Setup не установлен — установщик пропущен"; exit 0 }
+          if (-not (Test-Path $iscc)) { if ($env:VER.StartsWith("0.")) { Write-Host "Inno Setup не установлен — установщик пропущен"; exit 0 } else { throw "Inno Setup не установлен — без установщика релиз 1.x не выкладывается" } }
           & $iscc "/DAPPVER=$env:VER" packaging/installer.iss
           if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
           Get-ChildItem dist/LIMIT_Arena_Setup_*.exe
@@ -120,9 +122,9 @@ jobs:
             [System.IO.File]::WriteAllText($kf, $env:LIMIT_CI_KEY.Trim())
             Write-Output ("CI key: {0} bytes in {1}" -f (Get-Item $kf).Length, $kf)
           }
-          $c = Start-Process -FilePath "LIMIT_Arena/Сборщик/LimitCollector.exe" -ArgumentList "--demo","--home",$h.FullName,"--ws-port","18092" -PassThru
-          $s = Start-Process -FilePath "LIMIT_Arena/Экран/LimitScreen.exe" -ArgumentList "--collector","ws://127.0.0.1:18092","--mode","led","--geometry","0,0,336,168","--no-preview","--control-port","18094","--home",$h.FullName -PassThru
-          $k = Start-Process -FilePath "LIMIT_Arena/Контроллер/LimitControl.exe" -ArgumentList "--screen","127.0.0.1:18094","--home",$h.FullName -PassThru
+          $c = Start-Process -FilePath "LIMIT_Arena/Collector/LimitCollector.exe" -ArgumentList "--demo","--home",$h.FullName,"--ws-port","18092" -PassThru
+          $s = Start-Process -FilePath "LIMIT_Arena/Screen/LimitScreen.exe" -ArgumentList "--collector","ws://127.0.0.1:18092","--mode","led","--geometry","0,0,336,168","--no-preview","--control-port","18094","--home",$h.FullName -PassThru
+          $k = Start-Process -FilePath "LIMIT_Arena/Controller/LimitControl.exe" -ArgumentList "--screen","127.0.0.1:18094","--home",$h.FullName -PassThru
           Start-Sleep -Seconds 20
           Stop-Process -Id $k.Id -Force -ErrorAction SilentlyContinue
           Stop-Process -Id $s.Id -Force -ErrorAction SilentlyContinue
@@ -143,13 +145,13 @@ jobs:
           }
           Get-ChildItem -Recurse -Directory LIMIT_Arena -Include logs, data, cache, media | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
           Compress-Archive -Path LIMIT_Arena -DestinationPath "LIMIT_Arena_v$env:VER.zip" -Force
-          Compress-Archive -Path "LIMIT_Arena/Сборщик" -DestinationPath "LIMIT_Collector_v$env:VER.zip" -Force
-          Compress-Archive -Path "LIMIT_Arena/Экран" -DestinationPath "LIMIT_Screen_v$env:VER.zip" -Force
-          Compress-Archive -Path "LIMIT_Arena/Контроллер" -DestinationPath "LIMIT_Control_v$env:VER.zip" -Force
+          Compress-Archive -Path "LIMIT_Arena/Collector", "LIMIT_Arena/Docs" -DestinationPath "LIMIT_Collector_v$env:VER.zip" -Force
+          Compress-Archive -Path "LIMIT_Arena/Screen", "LIMIT_Arena/Docs" -DestinationPath "LIMIT_Screen_v$env:VER.zip" -Force
+          Compress-Archive -Path "LIMIT_Arena/Controller", "LIMIT_Arena/Docs" -DestinationPath "LIMIT_Control_v$env:VER.zip" -Force
           Compress-Archive -Path "LIMIT_Portal" -DestinationPath "LIMIT_Portal_v$env:VER.zip" -Force
           New-Item -ItemType Directory -Force LIMIT_Keys | Out-Null
           Copy-Item -Recurse -Force dist/LimitKeys/* LIMIT_Keys/
-          Set-Content -Encoding utf8 "LIMIT_Keys/ПРОЧТИ.txt" "LIMIT Ключи v$env:VER — только для владельца. Положите рядом limit_owner.key и запустите LimitKeys.exe."
+          Set-Content -Encoding utf8 "LIMIT_Keys/README.txt" "LIMIT Ключи v$env:VER — только для владельца. Положите рядом limit_owner.key и запустите LimitKeys.exe."
           Compress-Archive -Path LIMIT_Keys -DestinationPath "LIMIT_Keys_v$env:VER.zip" -Force
       - name: Publish release "latest"
         shell: pwsh
@@ -160,6 +162,6 @@ jobs:
                      "LIMIT_Control_v$env:VER.zip", "LIMIT_Portal_v$env:VER.zip", "LIMIT_Keys_v$env:VER.zip")
           if (-not $env:VER.StartsWith("0.") -and (Test-Path "dist/LIMIT_Arena_Setup_v$env:VER.exe")) { $files += "dist/LIMIT_Arena_Setup_v$env:VER.exe" }
           gh release delete latest --yes --cleanup-tag 2>$null
-          $notes = "Версия $env:VER (коммит $($env:GITHUB_SHA.Substring(0,7))). Всё сразу — LIMIT_Arena. По отдельности: LIMIT_Collector — Сборщик (компьютер с Lynx), LIMIT_Screen — Экран (компьютер у табло), LIMIT_Arena_Setup (с v1.0) — установщик. LIMIT_Control — Контроллер (ноутбук оператора). LIMIT_Portal — только отправка Lynx на портал БФЛА (без экранов, без ключа LIMIT). LIMIT_Keys — генератор ключей, только для владельца. Source code не нужен. Инструкция — НАСТРОЙКА.txt."
+          $notes = "Версия $env:VER (коммит $($env:GITHUB_SHA.Substring(0,7))). Всё сразу — LIMIT_Arena. По отдельности: LIMIT_Collector — Сборщик (компьютер с Lynx), LIMIT_Screen — Экран (компьютер у табло), LIMIT_Arena_Setup — установщик (Windows, выбор программ, ярлыки). LIMIT_Control — Контроллер (ноутбук оператора). LIMIT_Portal — только отправка Lynx на портал БФЛА (без экранов, без ключа LIMIT). LIMIT_Keys — генератор ключей, только для владельца. Source code не нужен. Инструкции — в папке Docs."
           gh release create latest @files --title "LIMIT Арена v$env:VER" --notes $notes --target $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw "release failed" }

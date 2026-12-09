@@ -15,10 +15,8 @@ from .window import set_key_sink, set_status
 
 
 def home_dir() -> Path:
-    # Portable: всё хранится в папке рядом с .exe (ТЗ, п. 1.3).
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
-    return Path.cwd()
+    from ..winapp import exe_home
+    return exe_home()
 
 
 def parse_replay(arg: str) -> tuple[Path, float]:
@@ -56,7 +54,7 @@ def _console_look(a, version: str) -> None:
 
 
 def sector_args(n: int) -> list[str]:
-    """Порты сектора N как в НАСТРОЙКА.txt: результаты 2000+N, таймер 2020+N (10-15: 2040+N), экраны 8100+N."""
+    """Порты сектора N как в Docs\\SETUP.txt: результаты 2000+N, таймер 2020+N (10-15: 2040+N), экраны 8100+N."""
     tp = 2040 + n if n >= 10 else 2020 + n
     return ["--type", "field", "--node", f"Сектор {n}", "--listen", "--results-port", str(2000 + n),
             "--timer-port", str(tp), "--ws-port", str(8100 + n)]
@@ -130,7 +128,7 @@ def _setup_logging(home: Path) -> None:
 
 
 def lynx_ports() -> dict[int, tuple[str, int, str]]:
-    """Порт -> (вид, номер сектора, канал): фотофиниш 2000/2030, секторы 1–15 — как в НАСТРОЙКА.txt."""
+    """Порт -> (вид, номер сектора, канал): фотофиниш 2000/2030, секторы 1–15 — как в Docs\\SETUP.txt."""
     out = {2000: ("finish", 0, "results"), 2030: ("finish", 0, "timer"), 1957: ("reaction", 0, "reaction")}
     for n in range(1, 16):
         out[2000 + n] = ("field", n, "results")
@@ -180,7 +178,7 @@ def auto_main(home: Path, uplink: bool = False) -> None:
             sys.exit(3)
 
     async def cycle():
-        set_status("Ждёт подключения FinishLynx, FieldLynx или ReacTime…\nВ Lynx: табло limit (network, connect, 127.0.0.1) — см. НАСТРОЙКА.txt.")
+        set_status("Ждёт подключения FinishLynx, FieldLynx или ReacTime…\nВ Lynx: табло limit (network, connect, 127.0.0.1) — см. Docs\\SETUP.txt.")
         kind, n, channel, reader, writer = await detect()
         args = (["--type", "finish", "--node", "Фотофиниш"] if kind == "finish" else
                 ["--type", "reaction", "--node", "ReacTime", "--ws-port", "8099"] if kind == "reaction" else sector_args(n))

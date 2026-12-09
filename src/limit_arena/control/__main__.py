@@ -10,9 +10,8 @@ from pathlib import Path
 
 
 def home_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
-    return Path.cwd()
+    from ..winapp import exe_home
+    return exe_home()
 
 
 def main(argv: list[str] | None = None) -> None:
