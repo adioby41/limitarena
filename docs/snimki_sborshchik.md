@@ -102,5 +102,5 @@ Content-Type: image/jpeg                                (image/png для .png)
 ## 8. Настройка Lynx (один раз)
 
 - FinishLynx: File → Options → General → Remote Control = Network (listen), порт 7100; Image → Options → Image Export → JPEG Quality 100.
-- VeriLynx: File → Ctrl+Shift+Options → Remote Control, порт 7101.
+- VeriLynx: File → Ctrl+Shift+Options → RemoteControl → SerialPort = `-2,0.0.0.0,7101`, затем перезапуск.
 - Другие порты: ключ Сборщика `--lynx-rc ПОРТ` (запоминается), `--lynx-rc -` — не просить Lynx, только следить за папкой.

@@ -103,7 +103,8 @@ FieldLynx САМ подключается к Сборщику (network (connect)
     Image -> Options -> Image Export: JPEG Quality 100.
     Снимок выгружается, когда у всех в забеге есть место (или DNS / DNF / DQ); после правки мест —
     заново. Выгружается то, что видно в окне снимка FinishLynx (окно 1) — держите финиш в кадре.
-  - VeriLynx: скрытые настройки File -> Ctrl+Shift+Options -> Remote Control, порт 7101.
+  - VeriLynx: скрытые настройки File -> Ctrl+Shift+Options -> RemoteControl -> SerialPort =
+    -2,0.0.0.0,7101  (последнее число — порт), затем перезапустить VeriLynx.
     Кадр выгружается, когда судья сохранил попытку — тот кадр, что выбран в VeriLynx.
 * Снимки ложатся в папку Сборщика data\lynx_images. Другие порты: ключ --lynx-rc ПОРТ
   (запоминается); --lynx-rc - — не просить Lynx, а только следить за папкой --images ПАПКА
