@@ -13,6 +13,15 @@ _key_sink: list[Callable[[str], str]] = []        # функция «приме�
 _portal: list = []                                 # PortalLink текущего Сборщика (отправка на портал БФЛА)
 
 
+_images: list = []                                 # ImageSender — снимки Lynx на портал
+
+
+def set_images(sender) -> None:
+    _images.clear()
+    if sender is not None:
+        _images.append(sender)
+
+
 def set_portal(link) -> None:
     _portal.clear()
     if link is not None:
@@ -109,6 +118,9 @@ def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT С
     pch.setStyleSheet("color:#8C9196")
     pch.setWordWrap(True)
     pl.addWidget(pch)
+    pimg = QLabel()
+    pimg.setWordWrap(True)
+    pl.addWidget(pimg)
     prow = QHBoxLayout()
     pkey = QLineEdit()
     pkey.setPlaceholderText("Ключ портала BFLA-… (из настроек соревнования на портале)")
@@ -233,6 +245,15 @@ def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT С
                 t = _dt.datetime.fromtimestamp(v["last_ack"]).strftime("%H:%M:%S") if v["last_ack"] else "—"
                 parts.append(f"{k}: отправлено {v['sent']}, принято {v['acked']} ({t})")
             pch.setText("   ".join(parts) or "Каналов для портала нет (для FieldLynx нужен номер сектора)")
+            pimg.setVisible(bool(_images))
+            if _images:
+                s = _images[0].cached
+                ic = COLORS.get(s["level"], "#8C9196")
+                pimg.setText(f"<b>Снимки:</b> <span style='color:{ic}'>отправлено {s['sent']}"
+                             + (f", не нужно {s['skipped']}" if s["skipped"] else "")
+                             + (f", ждёт {s['waiting']}" if s["waiting"] else "")
+                             + (f", не принято {s['rejected']}" if s["rejected"] else "") + "</span>"
+                             + f" · папка {s['folder']}" + (f" · последний {s['last']}" if s["last"] else ""))
             if tray is not None:
                 tray.setIcon(dot(col))
                 tray.setToolTip(f"{title} · портал: {st['text']}")

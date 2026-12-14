@@ -47,10 +47,14 @@ jobs:
       - name: Build LimitCollector
         run: >
           pyinstaller --noconfirm --clean --onedir --name LimitCollector --windowed --icon packaging/icons/collector.ico
+          --add-data "src/limit_arena/screen/assets/fonts;limit_arena/screen/assets/fonts"
+          --add-data "src/limit_arena/screen/assets/logo.png;limit_arena/screen/assets"
           --hidden-import PySide6.QtWidgets --hidden-import PySide6.QtNetwork --paths src packaging/collector_entry.py
       - name: Build LimitPortal
         run: >
           pyinstaller --noconfirm --clean --onedir --name LimitPortal --windowed --icon packaging/icons/collector.ico
+          --add-data "src/limit_arena/screen/assets/fonts;limit_arena/screen/assets/fonts"
+          --add-data "src/limit_arena/screen/assets/logo.png;limit_arena/screen/assets"
           --hidden-import PySide6.QtWidgets --hidden-import PySide6.QtNetwork --paths src packaging/uplink_entry.py
       - name: Build LimitScreen
         run: >

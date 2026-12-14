@@ -225,7 +225,8 @@ def auto_main(home: Path, uplink: bool = False) -> None:
             time.sleep(5)
 
 
-def attach_portal(col, home: Path, key: str | None = None, url: str | None = None, off: bool = False) -> None:
+def attach_portal(col, home: Path, key: str | None = None, url: str | None = None, off: bool = False,
+                  images: str | None = None) -> None:
     """Отправка на портал БФЛА: ключ из --portal-key (запоминается) или portal.key рядом с программой."""
     from . import portal as P
     from .. import __version__
@@ -255,6 +256,28 @@ def attach_portal(col, home: Path, key: str | None = None, url: str | None = Non
         lg.info("портал: %s · ключ %s · каналы %s", url, P.mask(key), ", ".join(f"{c}{':' + str(n) if n else ''}" for c, n in chans) or "нет")
     from .window import set_portal
     set_portal(col.portal)
+    attach_images(col, home, images)
+
+
+def attach_images(col, home: Path, arg: str | None = None) -> None:
+    """Снимки фотофиниша / кадры VeriLynx на портал (тем же ключом). ReacTime и сектор без номера — нет."""
+    from . import images as I
+    lg = logging.getLogger("collector")
+    kind = col.cfg.kind
+    if col.portal is None or kind not in ("finish", "field") or (kind == "field" and not col.cfg.sector):
+        return
+    folder = I.resolve_folder(home, kind, col.cfg.sector, arg)
+    if folder is None:
+        lg.info("снимки: папка выгрузки Lynx не задана (нет C:\\Lynx) — снимки на портал не отправляются")
+        return
+    if not folder.is_dir():
+        lg.warning("снимки: папки %s нет — снимки на портал не отправляются", folder)
+        return
+    get_db = lambda: col.store.db
+    col.images = I.ImageSender(home, kind, folder, lambda: col.portal.key if col.portal else "", col.portal.url,
+                               lookup=I.store_lookup(get_db), known_events=I.store_events(get_db))
+    from .window import set_images
+    set_images(col.images)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -267,6 +290,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--portal-key", default=None, help="ключ портала BFLA-…; запоминается в portal.key")
     p.add_argument("--portal-url", default=None, help="адрес приёмника портала (только wss://)")
     p.add_argument("--no-portal", action="store_true", help="не отправлять на портал")
+    p.add_argument("--images", default=None, help="папка выгрузки снимков Lynx (запоминается); «-» — не отправлять снимки")
     p.add_argument("--encoding", default="auto", choices=["auto", "utf-16le", "cp1251", "utf-8"])
     p.add_argument("--results-port", type=int, default=1956)
     p.add_argument("--timer-port", type=int, default=1955)
@@ -321,7 +345,7 @@ def _main(argv: list[str]) -> None:
         replay, speed = parse_replay(a.replay)
     for attempt in (1, 2):
         col = Collector(cfg)
-        attach_portal(col, home, a.portal_key, a.portal_url, a.no_portal)
+        attach_portal(col, home, a.portal_key, a.portal_url, a.no_portal, a.images)
         try:
             asyncio.run(col.run(replay=replay, speed=speed, loop=a.loop, demo=a.demo))
             return

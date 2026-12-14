@@ -88,6 +88,7 @@ class Collector:
             log.info("мероприятие: %s (%s)", self.profile, self.store.path.name)
         names = ("reaction",) if cfg.kind == "reaction" else ("results", "timer")
         self.portal = None                       # PortalLink — отправка на портал БФЛА (ставит __main__)
+        self.images = None                       # ImageSender — снимки Lynx на портал (ставит __main__)
         self.channels = {n: Channel(n, LynxStreamParser(cfg.encoding), self._new_asm(n)) for n in names}
         self._timer_hint = False
         self.clients: set = set()
@@ -514,6 +515,8 @@ class Collector:
         tasks = [self.watch(), self._journal_tick()]
         if self.portal is not None:
             tasks.append(self.portal.run())
+        if self.images is not None:
+            tasks.append(self.images.run())
             if self.cfg.announce:
                 tasks.append(self._portal_peers())
         if self.cfg.announce:
@@ -524,6 +527,8 @@ class Collector:
                 "profile": self.profile, "version": _ver(),
                 "portal": ({k: v for k, v in self.portal.status().items() if k in ("state", "text", "level", "queue")}
                            if self.portal is not None else {}),
+                "images": ({k: v for k, v in self.images.cached.items() if k != "folder"}
+                           if self.images is not None else {}),
                 "pk": portal_fp(self.portal), "pkt": (self.portal.key_at if self.portal is not None else 0)}))
         if replay:
             tasks.append(self.replay(replay, speed, loop))
