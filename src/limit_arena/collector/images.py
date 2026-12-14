@@ -83,7 +83,9 @@ def resolve_folder(home: Path, kind: str, sector: int | None, arg: str | None = 
         return None
     if v:
         return Path(v)
-    # по умолчанию Сборщик сам просит Lynx выгрузить снимок (lynx_rc) — в свою папку
+    # Lynx кладёт снимок в свой «Выходной каталог» (File -> Опции -> База данных), по умолчанию C:\\Lynx
+    if DEFAULT_DIR.is_dir():
+        return DEFAULT_DIR
     d = home / "data" / "lynx_images"
     d.mkdir(parents=True, exist_ok=True)
     return d

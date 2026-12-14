@@ -1,7 +1,7 @@
 """Сборщик сам просит Lynx выгрузить снимок (Remote Control, как AthleticLOCAL у athletic.net).
 
 FinishLynx и VeriLynx сами снимки в папку не кладут: внешняя программа шлёт им по TCP команду
-  Command=ImageExport;File=<путь>;\\r\\n   ->   Reply=Ok;\\r\\n
+  Command=ImageExport;File=<имя без пути>;\\r\\n   ->   Reply=Ok;\\r\\n
 (FinishLynx Remote Control Specification). Включается в Lynx: FinishLynx — File -> Options ->
 General -> Remote Control = Network (listen), порт 7100; VeriLynx — скрытые настройки
 File -> Ctrl+Shift+Options, порт 7101.
@@ -94,8 +94,9 @@ class LynxExporter:
         except (OSError, asyncio.TimeoutError) as e:
             return False, f"нет связи ({e.__class__.__name__})"
         try:
-            # путь в кавычках: в нём бывают пробелы (C:\Program Files\…)
-            w.write(f'Command=ImageExport;File="{file}";\r\n'.encode("utf-8"))
+            # FinishLynx (проверено 15.12.2026) принимает только имя без пути: File=001-3-01 -> Reply=Ok,
+            # файл ложится в его «Выходной каталог» (обычно C:\Lynx); путь или кавычки -> Reply=Error
+            w.write(f"Command=ImageExport;File={Path(file).stem};\r\n".encode("utf-8"))
             await w.drain()
             # Lynx сначала повторяет нашу команду (эхо), ответ Reply=… приходит следующей строкой
             end = asyncio.get_running_loop().time() + timeout
