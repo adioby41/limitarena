@@ -285,3 +285,14 @@ def test_channel_busy_shows_red_and_retries(tmp_path):
         assert st["queue"] == 1
         P.RETRY["channel_busy"] = 30.0
     asyncio.run(go())
+
+
+def test_queue_counts_only_this_run_channels(tmp_path):
+    from limit_arena.collector.portal import Outbox
+    ob = Outbox(tmp_path / "o.db")
+    ob.add("field", 1, b"x", 1.0)
+    ob.add("field_board", 1, b"y", 1.0)
+    ob.add("finish", None, b"z", 1.0)
+    assert ob.count() == 3
+    assert ob.count(channels=[("finish", None), ("finish_board", None)]) == 1
+    assert ob.count(channels=[("field", 1), ("field_board", 1)]) == 2

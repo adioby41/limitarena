@@ -150,10 +150,19 @@ class Outbox:
             n += self.db.execute("DELETE FROM outbox WHERE ch=? AND at<?", (ch, now - ttl)).rowcount
         return n
 
-    def count(self, older_than: float | None = None) -> int:
-        if older_than is None:
-            return self.db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
-        return self.db.execute("SELECT COUNT(*) FROM outbox WHERE at<?", (older_than,)).fetchone()[0]
+    def count(self, older_than: float | None = None, channels=None) -> int:
+        """Сколько ждёт. channels — только каналы этого запуска: тот же Сборщик мог раньше работать
+        с FieldLynx, его данные сектора ждут своего режима и в очередь фотофиниша не считаются."""
+        where, args = [], []
+        if older_than is not None:
+            where.append("at<?")
+            args.append(older_than)
+        if channels is not None:
+            where.append("(" + " OR ".join(["(ch=? AND nb=?)"] * len(channels) or ["0"]) + ")")
+            for c, n in channels:
+                args += [c, n or 0]
+        sql = "SELECT COUNT(*) FROM outbox" + (" WHERE " + " AND ".join(where) if where else "")
+        return self.db.execute(sql, args).fetchone()[0]
 
     def size(self) -> int:
         return self.db.execute("SELECT COALESCE(SUM(LENGTH(data)),0) FROM outbox").fetchone()[0]
@@ -216,8 +225,8 @@ class PortalLink:
     # ---------- состояние для окна ----------
     def status(self) -> dict:
         # в пути всегда есть свежие куски (табло 10 раз в секунду) — очередь это то, что ждёт дольше 3 с
-        q_all = self.outbox.count()
-        q = q_all if self.state != "live" else self.outbox.count(older_than=time.time() - 3.0)
+        q_all = self.outbox.count(channels=self.channels)
+        q = q_all if self.state != "live" else self.outbox.count(older_than=time.time() - 3.0, channels=self.channels)
         if self.state == "live":
             text = "на связи" + (f", в очереди {q}" if q else "")
         elif self.state == "off":
