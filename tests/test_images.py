@@ -202,7 +202,7 @@ def test_lynx_rc_export(tmp_path):
         return ex
 
     ex = asyncio.run(main())
-    assert len(got) == 2 and got[0].startswith("Command=ImageExport;File=") and got[0].endswith("005-3-01.jpg;\r\n")
+    assert len(got) == 2 and got[0].startswith('Command=ImageExport;File="') and got[0].endswith('005-3-01.jpg";\r\n')
     assert ex.ok == 2
 
 

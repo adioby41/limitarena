@@ -87,18 +87,24 @@ class LynxExporter:
         self._due[name] = (now + SETTLE_SEC[self.kind], fp)
 
     # ---------- выгрузка ----------
-    async def export(self, file: Path, timeout: float = 5.0) -> bool:
+    async def export(self, file: Path, timeout: float = 5.0) -> tuple[bool, str]:
+        """(True, "") — Lynx ответил Reply=Ok; иначе (False, почему): нет связи / молчит / ответ Lynx."""
         try:
             r, w = await asyncio.wait_for(asyncio.open_connection(self.host, self.port), timeout)
-        except (OSError, asyncio.TimeoutError):
-            return False
+        except (OSError, asyncio.TimeoutError) as e:
+            return False, f"нет связи ({e.__class__.__name__})"
         try:
-            w.write(f"Command=ImageExport;File={file};\r\n".encode("utf-8"))
+            # путь в кавычках: в нём бывают пробелы (C:\Program Files\…)
+            w.write(f'Command=ImageExport;File="{file}";\r\n'.encode("utf-8"))
             await w.drain()
             line = await asyncio.wait_for(r.readline(), timeout)
-            return b"Reply=Ok" in line
-        except (OSError, asyncio.TimeoutError):
-            return False
+            if b"Reply=Ok" in line:
+                return True, ""
+            return False, "ответ Lynx: " + (line.decode("utf-8", "replace").strip() or "пусто")
+        except asyncio.TimeoutError:
+            return False, "соединение есть, но Lynx не ответил"
+        except OSError as e:
+            return False, f"обрыв ({e.__class__.__name__})"
         finally:
             w.close()
 
@@ -109,15 +115,20 @@ class LynxExporter:
                 continue
             del self._due[name]
             self.folder.mkdir(parents=True, exist_ok=True)
-            if await self.export(self.folder / name):
+            ok, why = await self.export(self.folder / name)
+            lynx = "FinishLynx" if self.kind == "finish" else "VeriLynx"
+            if ok:
                 self._done[name] = fp
                 self.ok += 1
-                log.info("снимки: Lynx выгрузил %s", name)
-            elif now - self._fail_logged > 600:
-                self._fail_logged = now
-                lynx = "FinishLynx" if self.kind == "finish" else "VeriLynx"
-                log.warning("снимки: %s не отвечает на 127.0.0.1:%d — включите Remote Control "
-                            "(Network (listen), порт %d), см. Docs\\SETUP.txt", lynx, self.port, self.port)
+                log.info("снимки: %s выгрузил %s", lynx, name)
+            elif why.startswith("нет связи"):
+                if now - self._fail_logged > 600:
+                    self._fail_logged = now
+                    log.warning("снимки: %s не принимает команды на 127.0.0.1:%d (%s) — включите Remote Control "
+                                "(Network (listen), порт %d) и перезапустите %s, см. Docs\\SETUP.txt",
+                                lynx, self.port, why, self.port, lynx)
+            else:
+                log.warning("снимки: %s не выгрузил %s — %s", lynx, name, why)
 
     async def run(self) -> None:
         while True:
