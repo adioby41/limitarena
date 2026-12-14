@@ -296,3 +296,39 @@ def test_queue_counts_only_this_run_channels(tmp_path):
     assert ob.count() == 3
     assert ob.count(channels=[("finish", None), ("finish_board", None)]) == 1
     assert ob.count(channels=[("field", 1), ("field_board", 1)]) == 2
+
+
+def test_new_key_reconnects_with_new_authorization(tmp_path):
+    """Портал читает ключ только при подключении: новый ключ — закрыть соединение и войти заново."""
+    import asyncio, json
+    import websockets
+    from limit_arena.collector import portal as P
+    seen = []
+
+    async def main():
+        async def handler(ws):
+            seen.append(ws.request.headers.get("Authorization"))
+            await ws.recv()
+            await ws.send(json.dumps({"t": "welcome", "competition": "c", "last": {}}))
+            async for _ in ws:
+                pass
+        srv = await websockets.serve(handler, "127.0.0.1", 0)
+        port = srv.sockets[0].getsockname()[1]
+        link = P.PortalLink(tmp_path, "BFLA-TEST-old", "n", [("finish", None)],
+                            url=f"ws://127.0.0.1:{port}/ws/lynx-ingest/", insecure_for_tests=True)
+        task = asyncio.ensure_future(link.run())
+        for _ in range(50):
+            await asyncio.sleep(0.05)
+            if link.state == "live":
+                break
+        link.set_key("BFLA-41-newkeynewkeynewkey")
+        for _ in range(60):
+            await asyncio.sleep(0.05)
+            if len(seen) >= 2 and link.state == "live":
+                break
+        task.cancel()
+        srv.close()
+
+    asyncio.run(main())
+    assert seen[0] == "Bearer BFLA-TEST-old"
+    assert seen[-1] == "Bearer BFLA-41-newkeynewkeynewkey"

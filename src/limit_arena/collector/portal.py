@@ -253,9 +253,23 @@ class PortalLink:
         self.key_at = at or time.time()
         self.state, self.message = ("connecting", "") if self.key else ("off", "выключено: нет ключа портала")
         log.info("портал: новый ключ %s", mask(self.key))
-        self._wake.set()
-        if self._ws is not None:
-            asyncio.ensure_future(self._ws.close())
+        # портал читает ключ только при подключении: открытое (или открывающееся) соединение
+        # со старым ключом закрываем — run() подключится заново с новым
+        loop = getattr(self, "loop", None)
+        if loop is not None:
+            def kick():
+                self._wake.set()
+                if self._ws is not None:
+                    asyncio.ensure_future(self._ws.close())
+            try:
+                if asyncio.get_running_loop() is loop:
+                    kick()
+                    return
+            except RuntimeError:
+                pass
+            loop.call_soon_threadsafe(kick)
+        else:
+            self._wake.set()
 
     async def check(self, timeout: float = 10.0) -> str:
         """«Проверить связь»: отдельное подключение, hello — и что ответил портал."""
@@ -305,11 +319,15 @@ class PortalLink:
                 await self._wake.wait()
                 continue
             wait = None
+            conn_key = self.key
             try:
                 async with self._connect() as ws:
                     self._ws = ws
                     attempt = 0
-                    wait = await self._session(ws)
+                    if self.key != conn_key:              # ключ сменился, пока подключались
+                        log.info("портал: ключ сменился при подключении — переподключаюсь с новым")
+                        continue
+                    wait = await self._session(ws, conn_key)
             except asyncio.CancelledError:
                 raise
             except Exception as e:
@@ -329,6 +347,9 @@ class PortalLink:
                 self._ws = None
             if self.state == "live":
                 self.state, self.since = "down", time.time()
+            if self.key != conn_key:                             # закрыли из-за нового ключа — сразу заново
+                attempt = 0
+                continue
             if wait == "stop":                                   # bad_key — ждать новый ключ
                 self._wake.clear()
                 key = self.key
@@ -340,9 +361,12 @@ class PortalLink:
             attempt += 1
             await asyncio.sleep(delay)
 
-    async def _session(self, ws):
+    async def _session(self, ws, conn_key: str | None = None):
         await ws.send(json.dumps(self._hello(), ensure_ascii=False))
         first = json.loads(await asyncio.wait_for(ws.recv(), 15))
+        if conn_key is not None and self.key != conn_key:   # новый ключ пришёл во время hello
+            log.info("портал: ключ сменился — переподключаюсь с новым")
+            return None
         if first.get("t") == "error":
             return self._error(first)
         if first.get("t") != "welcome":
