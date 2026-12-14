@@ -418,19 +418,30 @@ class ControlBridge(QObject):
     flagsAll = Property(bool, get_flags, notify=changed)
 
     def get_portal_key(self) -> str:
-        k = self.core.portal_key
-        return (k[:8] + "…") if k else ""
+        from ..collector.portal import mask
+        return mask(self.core.portal_key)
 
     @Slot(str, result=str)
     def setPortalKey(self, key: str) -> str:
         """Ключ портала БФЛА — один на соревнование; Контроллер отдаёт его всем Сборщикам."""
         key = key.strip()
-        if key and (not key.upper().startswith("BFLA-") or len(key) > 200):
+        if not key:
+            return "Вставьте ключ (Ctrl+V) и нажмите «Сохранить и раздать»"
+        if not key.upper().startswith("BFLA-") or len(key) > 200:
             return "Ключ портала начинается с BFLA-"
         QSettings("LIMIT", "Controller").setValue("portal_key", key)
         self.core.set_portal_key(key)
         self.changed.emit()
         return ""
+
+    @Slot(result=str)
+    def portalKeyNote(self) -> str:
+        """Что стало с ключом после «Сохранить и раздать» — чтобы было видно, что нажатие сработало."""
+        from ..collector.portal import mask
+        n = len(self.core.collectors()) + len(self.core.listener.alive("uplink")) if self.core.listener else 0
+        where = (f"отправлен Сборщикам: {n}" if n else
+                 "Сборщиков в сети пока нет — получат ключ сами, когда включатся")
+        return f"Ключ {mask(self.core.portal_key)} сохранён · {where}"
 
     portalKey = Property(str, get_portal_key, notify=changed)
 

@@ -39,9 +39,11 @@ CH_NAMES = {"finish": "Фотофиниш", "finish_board": "Фотофиниш 
 
 
 def mask(key: str) -> str:
-    """Ключ в логах и окне — только первые 8 символов."""
+    """Ключ в логах и окне — начало и 4 последних символа: видно, что ключ сменился."""
     key = (key or "").strip()
-    return (key[:8] + "…") if key else ""
+    if not key:
+        return ""
+    return key[:8] + "…" + key[-4:] if len(key) > 16 else key[:8] + "…"
 
 
 def load_key(home: Path) -> str:

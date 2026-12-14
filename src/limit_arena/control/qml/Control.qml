@@ -180,9 +180,11 @@ Rectangle {
                 Field { id: portalIn; Layout.fillWidth: true; placeholderText: "BFLA-…"; echoMode: TextInput.Password
                         onAccepted: portalSave.clicked() }
                 Pill { id: portalSave; label: "Сохранить и раздать"; active: true
-                       onClicked: { portalErr.text = control.setPortalKey(portalIn.text); if (!portalErr.text) portalIn.text = "" } }
+                       onClicked: { portalOk.text = ""; portalErr.text = control.setPortalKey(portalIn.text)
+                                    if (!portalErr.text) { portalIn.text = ""; portalOk.text = control.portalKeyNote() } } }
             }
             Text { id: portalErr; color: root.red; font.pixelSize: 13; visible: text !== "" }
+            Text { id: portalOk; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.lime; font.pixelSize: 13; visible: text !== "" }
             Text { text: "СБОРЩИКИ"; color: root.muted; font.family: root.head; font.pixelSize: 14 }
             Repeater {
                 model: root.collectors
