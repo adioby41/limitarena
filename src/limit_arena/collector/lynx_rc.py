@@ -97,10 +97,21 @@ class LynxExporter:
             # путь в кавычках: в нём бывают пробелы (C:\Program Files\…)
             w.write(f'Command=ImageExport;File="{file}";\r\n'.encode("utf-8"))
             await w.drain()
-            line = await asyncio.wait_for(r.readline(), timeout)
-            if b"Reply=Ok" in line:
-                return True, ""
-            return False, "ответ Lynx: " + (line.decode("utf-8", "replace").strip() or "пусто")
+            # Lynx сначала повторяет нашу команду (эхо), ответ Reply=… приходит следующей строкой
+            end = asyncio.get_running_loop().time() + timeout
+            last = b""
+            while True:
+                left = end - asyncio.get_running_loop().time()
+                if left <= 0:
+                    raise asyncio.TimeoutError
+                line = await asyncio.wait_for(r.readline(), left)
+                if not line:
+                    return False, "Lynx закрыл соединение" + (f" (последнее: {last.decode('utf-8', 'replace').strip()})" if last else "")
+                last = line
+                if b"Reply=Ok" in line:
+                    return True, ""
+                if b"Reply=" in line:
+                    return False, "ответ Lynx: " + line.decode("utf-8", "replace").strip()
         except asyncio.TimeoutError:
             return False, "соединение есть, но Lynx не ответил"
         except OSError as e:

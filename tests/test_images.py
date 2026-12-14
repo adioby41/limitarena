@@ -179,7 +179,9 @@ def test_lynx_rc_export(tmp_path):
 
     async def main():
         async def handle(r, w):
-            got.append((await r.readline()).decode())
+            line = await r.readline()
+            got.append(line.decode())
+            w.write(line)                                # FinishLynx сначала повторяет команду
             w.write(b"Reply=Ok;\r\n")
             await w.drain()
             w.close()
