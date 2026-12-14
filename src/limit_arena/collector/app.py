@@ -89,6 +89,7 @@ class Collector:
         names = ("reaction",) if cfg.kind == "reaction" else ("results", "timer")
         self.portal = None                       # PortalLink — отправка на портал БФЛА (ставит __main__)
         self.images = None                       # ImageSender — снимки Lynx на портал (ставит __main__)
+        self.lynx_rc = None                      # LynxExporter — просит Lynx выгрузить снимок
         self.channels = {n: Channel(n, LynxStreamParser(cfg.encoding), self._new_asm(n)) for n in names}
         self._timer_hint = False
         self.clients: set = set()
@@ -213,6 +214,11 @@ class Collector:
                 deltas.extend(self.state.apply(item))
         except Exception:                                   # никогда не падаем
             log.exception("failed to process %d bytes on %s", len(data), channel)
+        if deltas and self.lynx_rc is not None:
+            try:
+                self.lynx_rc.observe(deltas, now)
+            except Exception:
+                log.exception("lynx_rc")
         if deltas:
             try:
                 self.journal.observe(deltas, now)
@@ -517,6 +523,8 @@ class Collector:
             tasks.append(self.portal.run())
         if self.images is not None:
             tasks.append(self.images.run())
+        if self.lynx_rc is not None:
+            tasks.append(self.lynx_rc.run())
             if self.cfg.announce:
                 tasks.append(self._portal_peers())
         if self.cfg.announce:

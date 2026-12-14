@@ -71,7 +71,7 @@ def dir_file(home: Path, kind: str, sector: int | None) -> Path:
 
 
 def resolve_folder(home: Path, kind: str, sector: int | None, arg: str | None = None) -> Path | None:
-    """--images ПАПКА запоминается в images_*.dir; «-» выключает. Без настройки — C:\\Lynx, если есть."""
+    """--images ПАПКА запоминается в images_*.dir; «-» выключает. Без настройки — data/lynx_images."""
     f = dir_file(home, kind, sector)
     if arg is not None:
         f.write_text(arg.strip() + "\n", encoding="utf-8")
@@ -83,7 +83,10 @@ def resolve_folder(home: Path, kind: str, sector: int | None, arg: str | None = 
         return None
     if v:
         return Path(v)
-    return DEFAULT_DIR if DEFAULT_DIR.is_dir() else None
+    # по умолчанию Сборщик сам просит Lynx выгрузить снимок (lynx_rc) — в свою папку
+    d = home / "data" / "lynx_images"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 def _day_end(ts: float) -> float:

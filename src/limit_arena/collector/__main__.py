@@ -226,7 +226,7 @@ def auto_main(home: Path, uplink: bool = False) -> None:
 
 
 def attach_portal(col, home: Path, key: str | None = None, url: str | None = None, off: bool = False,
-                  images: str | None = None) -> None:
+                  images: str | None = None, rc: str | None = None) -> None:
     """Отправка на портал БФЛА: ключ из --portal-key (запоминается) или portal.key рядом с программой."""
     from . import portal as P
     from .. import __version__
@@ -256,10 +256,10 @@ def attach_portal(col, home: Path, key: str | None = None, url: str | None = Non
         lg.info("портал: %s · ключ %s · каналы %s", url, P.mask(key), ", ".join(f"{c}{':' + str(n) if n else ''}" for c, n in chans) or "нет")
     from .window import set_portal
     set_portal(col.portal)
-    attach_images(col, home, images)
+    attach_images(col, home, images, rc)
 
 
-def attach_images(col, home: Path, arg: str | None = None) -> None:
+def attach_images(col, home: Path, arg: str | None = None, rc: str | None = None) -> None:
     """Снимки фотофиниша / кадры VeriLynx на портал (тем же ключом). ReacTime и сектор без номера — нет."""
     from . import images as I
     lg = logging.getLogger("collector")
@@ -278,6 +278,22 @@ def attach_images(col, home: Path, arg: str | None = None) -> None:
                                lookup=I.store_lookup(get_db), known_events=I.store_events(get_db))
     from .window import set_images
     set_images(col.images)
+    # Lynx сам снимки не выгружает — просим его по Remote Control (порт 7100 / 7101)
+    from .lynx_rc import LynxExporter, PORTS
+    pf = home / (f"lynx_rc_field_{col.cfg.sector}.port" if kind == "field" else "lynx_rc_finish.port")
+    if rc is not None:
+        pf.write_text(rc.strip() + "\n", encoding="utf-8")
+    try:
+        v = pf.read_text(encoding="utf-8").strip()
+    except OSError:
+        v = ""
+    if v == "-":
+        lg.info("снимки: выгрузку через Remote Control выключили (--lynx-rc -) — жду файлы от Lynx в %s", folder)
+        return
+    port = int(v) if v.isdigit() else PORTS[kind]
+    col.lynx_rc = LynxExporter(kind, folder, port=port)
+    lg.info("снимки: прошу %s выгружать снимки (127.0.0.1:%d) в %s",
+            "FinishLynx" if kind == "finish" else "VeriLynx", port, folder)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -290,6 +306,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--portal-key", default=None, help="ключ портала BFLA-…; запоминается в portal.key")
     p.add_argument("--portal-url", default=None, help="адрес приёмника портала (только wss://)")
     p.add_argument("--no-portal", action="store_true", help="не отправлять на портал")
+    p.add_argument("--lynx-rc", default=None, help="порт Remote Control Lynx для выгрузки снимков (7100 FinishLynx, 7101 VeriLynx); «-» — не просить")
     p.add_argument("--images", default=None, help="папка выгрузки снимков Lynx (запоминается); «-» — не отправлять снимки")
     p.add_argument("--encoding", default="auto", choices=["auto", "utf-16le", "cp1251", "utf-8"])
     p.add_argument("--results-port", type=int, default=1956)
@@ -345,7 +362,7 @@ def _main(argv: list[str]) -> None:
         replay, speed = parse_replay(a.replay)
     for attempt in (1, 2):
         col = Collector(cfg)
-        attach_portal(col, home, a.portal_key, a.portal_url, a.no_portal, a.images)
+        attach_portal(col, home, a.portal_key, a.portal_url, a.no_portal, a.images, a.lynx_rc)
         try:
             asyncio.run(col.run(replay=replay, speed=speed, loop=a.loop, demo=a.demo))
             return

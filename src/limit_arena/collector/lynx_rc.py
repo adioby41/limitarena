@@ -1,0 +1,125 @@
+"""Сборщик сам просит Lynx выгрузить снимок (Remote Control, как AthleticLOCAL у athletic.net).
+
+FinishLynx и VeriLynx сами снимки в папку не кладут: внешняя программа шлёт им по TCP команду
+  Command=ImageExport;File=<путь>;\\r\\n   ->   Reply=Ok;\\r\\n
+(FinishLynx Remote Control Specification). Включается в Lynx: FinishLynx — File -> Options ->
+General -> Remote Control = Network (listen), порт 7100; VeriLynx — скрытые настройки
+File -> Ctrl+Shift+Options, порт 7101.
+
+Когда:
+  * фотофиниш — у всех в забеге есть место или статус (DNS/DNF/DQ); после правки мест — снова;
+  * сектор — судья сохранил попытку (пришла новая отметка в потоке FieldLynx).
+Файл кладётся в папку снимков с именем, которое разбирает images.parse_name.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import time
+from pathlib import Path
+
+log = logging.getLogger("collector")
+
+PORTS = {"finish": 7100, "field": 7101}
+SETTLE_SEC = {"finish": 2.0, "field": 1.0}   # дать Lynx дорисовать/судье поправить
+_STATUSES = {"DNS", "DNF", "DQ", "НС", "НФ", "ДК", "ФС", "FS", "DSQ"}
+
+
+def finish_name(key) -> str:
+    e, r, h = (int(str(x).strip() or 0) for x in key)
+    return f"{e:03d}-{r}-{h:02d}.jpg"
+
+
+def field_name(key, bib: str, attempt: int) -> str:
+    e, r, f = (int(str(x).strip() or 0) for x in key)
+    return f"{e:03d}-{r}-{f:02d}_{str(bib).strip()}_{int(attempt)}.jpg"
+
+
+def heat_complete(lines: list[dict]) -> bool:
+    """У каждого в забеге есть место или статус — как у FinishLynx перед выгрузкой снимка."""
+    rows = [l for l in lines if (l.get("name") or l.get("bib") or "").strip()]
+    if not rows:
+        return False
+    for l in rows:
+        place = str(l.get("place") or "").strip().upper()
+        tm = str(l.get("time") or "").strip().upper()
+        if not (place.isdigit() or place in _STATUSES or tm in _STATUSES):
+            return False
+    return any(str(l.get("place") or "").strip().isdigit() for l in rows)
+
+
+class LynxExporter:
+    def __init__(self, kind: str, folder: Path, host: str = "127.0.0.1", port: int | None = None) -> None:
+        self.kind, self.folder, self.host = kind, Path(folder), host
+        self.port = port or PORTS[kind]
+        self._due: dict[str, tuple[float, str]] = {}   # имя файла -> (когда, отпечаток)
+        self._done: dict[str, str] = {}                # имя файла -> отпечаток выгруженного
+        self._fail_logged = 0.0
+        self.ok = 0
+
+    # ---------- решение «пора выгружать» из потока Lynx ----------
+    def observe(self, deltas: list[dict], now: float | None = None) -> None:
+        now = now or time.time()
+        for d in deltas:
+            t = d.get("type")
+            if self.kind == "finish" and t == "heat" and d.get("kind") == "results":
+                lines = d.get("lines") or []
+                if not heat_complete(lines):
+                    continue
+                fp = hashlib.sha1(json.dumps([(l.get("place"), l.get("bib"), l.get("time")) for l in lines],
+                                             ensure_ascii=False).encode()).hexdigest()
+                self._want(finish_name(d["key"]), fp, now)
+            elif self.kind == "field" and t == "attempt" and d.get("mark"):
+                name = field_name(d["key"], d.get("bib", ""), d.get("attempt") or 0)
+                self._want(name, str(d.get("mark")), now)
+
+    def _want(self, name: str, fp: str, now: float) -> None:
+        if self._done.get(name) == fp:
+            return
+        cur = self._due.get(name)
+        if cur and cur[1] == fp:
+            return
+        self._due[name] = (now + SETTLE_SEC[self.kind], fp)
+
+    # ---------- выгрузка ----------
+    async def export(self, file: Path, timeout: float = 5.0) -> bool:
+        try:
+            r, w = await asyncio.wait_for(asyncio.open_connection(self.host, self.port), timeout)
+        except (OSError, asyncio.TimeoutError):
+            return False
+        try:
+            w.write(f"Command=ImageExport;File={file};\r\n".encode("utf-8"))
+            await w.drain()
+            line = await asyncio.wait_for(r.readline(), timeout)
+            return b"Reply=Ok" in line
+        except (OSError, asyncio.TimeoutError):
+            return False
+        finally:
+            w.close()
+
+    async def step(self, now: float | None = None) -> None:
+        now = now or time.time()
+        for name, (at, fp) in sorted(self._due.items(), key=lambda x: x[1][0]):
+            if at > now:
+                continue
+            del self._due[name]
+            self.folder.mkdir(parents=True, exist_ok=True)
+            if await self.export(self.folder / name):
+                self._done[name] = fp
+                self.ok += 1
+                log.info("снимки: Lynx выгрузил %s", name)
+            elif now - self._fail_logged > 600:
+                self._fail_logged = now
+                lynx = "FinishLynx" if self.kind == "finish" else "VeriLynx"
+                log.warning("снимки: %s не отвечает на 127.0.0.1:%d — включите Remote Control "
+                            "(Network (listen), порт %d), см. Docs\\SETUP.txt", lynx, self.port, self.port)
+
+    async def run(self) -> None:
+        while True:
+            try:
+                await self.step()
+            except Exception:
+                log.exception("снимки: выгрузка Lynx")
+            await asyncio.sleep(0.5)

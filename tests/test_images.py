@@ -164,3 +164,42 @@ def test_render_cards(tmp_path):
     out2 = render(src, tmp_path / "out" / "b.jpg", "field",
                   {"name": "Сергей Ротач", "team": "СКФУ", "bib": "877", "event": "Тройной", "attempt": 5, "mark": "X"})
     assert out2 and out2.exists()
+
+
+def test_lynx_rc_export(tmp_path):
+    from limit_arena.collector import lynx_rc as R
+    assert R.finish_name(["5", "3", "1"]) == "005-3-01.jpg"
+    assert R.field_name(["15", "1", "1"], "121", 2) == "015-1-01_121_2.jpg"
+    assert I.parse_name(R.field_name(["15", "1", "1"], "121", 2)) == ("field", (15, 1, 1, "121", 2))
+    assert not R.heat_complete([{"place": "1", "name": "A"}, {"place": "", "name": "B", "time": ""}])
+    assert R.heat_complete([{"place": "1", "name": "A"}, {"place": "", "name": "B", "time": "DNS"}])
+
+    got = []
+
+    async def main():
+        async def handle(r, w):
+            got.append((await r.readline()).decode())
+            w.write(b"Reply=Ok;\r\n")
+            await w.drain()
+            w.close()
+        srv = await asyncio.start_server(handle, "127.0.0.1", 0)
+        port = srv.sockets[0].getsockname()[1]
+        ex = R.LynxExporter("finish", tmp_path / "out", port=port)
+        heat = {"type": "heat", "kind": "results", "key": ["5", "3", "1"],
+                "lines": [{"place": "1", "bib": "7", "name": "A", "time": "7.39"},
+                          {"place": "2", "bib": "8", "name": "B", "time": "7.53"}]}
+        ex.observe([heat], now=100)
+        await ex.step(now=101)                       # ещё рано
+        assert not got
+        await ex.step(now=103)
+        ex.observe([heat], now=104)                  # тот же забег без изменений — не повторяем
+        await ex.step(now=110)
+        heat["lines"][1]["time"] = "7.54"           # правка — выгрузить заново
+        ex.observe([heat], now=111)
+        await ex.step(now=114)
+        srv.close()
+        return ex
+
+    ex = asyncio.run(main())
+    assert len(got) == 2 and got[0].startswith("Command=ImageExport;File=") and got[0].endswith("005-3-01.jpg;\r\n")
+    assert ex.ok == 2
