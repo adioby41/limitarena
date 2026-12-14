@@ -252,7 +252,8 @@ def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT С
                 pimg.setText(f"<b>Снимки:</b> <span style='color:{ic}'>отправлено {s['sent']}"
                              + (f", не нужно {s['skipped']}" if s["skipped"] else "")
                              + (f", ждёт {s['waiting']}" if s["waiting"] else "")
-                             + (f", не принято {s['rejected']}" if s["rejected"] else "") + "</span>"
+                             + (f", не принято {s['rejected']}" if s["rejected"] else "")
+                             + (", портал не принял ключ — нужен новый" if s.get("bad_key") else "") + "</span>"
                              + f" · папка {s['folder']}" + (f" · последний {s['last']}" if s["last"] else ""))
             if tray is not None:
                 tray.setIcon(dot(col))

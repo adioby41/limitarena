@@ -110,7 +110,7 @@ class ImageSender:
     def __init__(self, home: Path, kind: str, folder: Path, get_key: Callable[[], str], url: str,
                  lookup: Callable[[str, tuple], dict | None] | None = None,
                  known_events: Callable[[], set] | None = None,
-                 post: Callable[..., tuple[int, dict]] | None = None, render: bool = True) -> None:
+                 post: Callable[..., tuple[int, dict]] | None = None, render: bool = False) -> None:
         self.home, self.kind, self.folder = home, kind, Path(folder)
         self.get_key, self.url = get_key, image_url(url)
         self.lookup = lookup or (lambda k, c: None)
@@ -123,6 +123,7 @@ class ImageSender:
         self.db.executescript(SCHEMA)
         self.last = ""
         self._busy = False
+        self.bad_key = ""                        # портал ответил bad_key на этот ключ — ждём новый
         self.cached = self.status()               # окно и объявление читают это (база — только в потоке Сборщика)
 
     # ---------- папка ----------
@@ -217,7 +218,7 @@ class ImageSender:
         if self._busy:
             return False
         key = (self.get_key() or "").strip()
-        if not key:
+        if not key or key == self.bad_key:
             return False
         row = self.next_due(now)
         if row is None:
@@ -231,6 +232,11 @@ class ImageSender:
             code, body = await loop.run_in_executor(None, self.post, path, row["name"], key)
         finally:
             self._busy = False
+        if (body or {}).get("error") == "bad_key":
+            if self.bad_key != key:
+                log.warning("снимки: портал не принял ключ (bad_key) — снимки ждут новый ключ")
+            self.bad_key = key
+            return True
         self._result(row, code, body, now)
         return True
 
@@ -279,9 +285,12 @@ class ImageSender:
                                  (now - 3600,)).fetchone()[0]
         waiting = c.get("new", 0) + c.get("queued", 0)
         level = "red" if recent else ("yellow" if waiting else "green")
+        if self.bad_key and self.bad_key == (self.get_key() or "").strip():
+            level = "red"
         return {"folder": str(self.folder), "sent": c.get("attached", 0), "skipped": c.get("skipped", 0),
                 "waiting": waiting, "rejected": c.get("rejected", 0) + c.get("expired", 0),
-                "last": self.last, "level": level}
+                "last": self.last, "level": level,
+                "bad_key": bool(self.bad_key and self.bad_key == (self.get_key() or "").strip())}
 
     async def run(self) -> None:
         while True:

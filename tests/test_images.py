@@ -203,3 +203,18 @@ def test_lynx_rc_export(tmp_path):
     ex = asyncio.run(main())
     assert len(got) == 2 and got[0].startswith("Command=ImageExport;File=") and got[0].endswith("005-3-01.jpg;\r\n")
     assert ex.ok == 2
+
+
+def test_bad_key_waits_for_new_key(tmp_path):
+    s, lynx, portal, key = make(tmp_path)
+    s.scan(1000)
+    (lynx / "006-1-01.jpg").write_bytes(b"x")
+    s.scan(1002); s.scan(1004)
+    portal.answers = [(401, {"ok": False, "error": "bad_key", "retry": False})]
+    assert run(s, 1004)
+    assert not run(s, 5000) and len(portal.calls) == 1       # тот же ключ — не долбим портал
+    assert s.status(5000)["bad_key"]
+    key["v"] = "BFLA-NEW"
+    assert run(s, 5001)
+    assert portal.calls[-1][1] == "BFLA-NEW"
+    assert s.db.execute("SELECT status FROM files").fetchone()[0] == "attached"
