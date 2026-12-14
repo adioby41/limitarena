@@ -221,3 +221,12 @@ def test_bad_key_waits_for_new_key(tmp_path):
     assert run(s, 5001)
     assert portal.calls[-1][1] == "BFLA-NEW"
     assert s.db.execute("SELECT status FROM files").fetchone()[0] == "attached"
+
+
+def test_folder_picked_in_window_is_remembered(tmp_path):
+    s, lynx, portal, _ = make(tmp_path)
+    s.dir_file = I.dir_file(tmp_path, "finish", None)
+    other = tmp_path / "other"
+    other.mkdir()
+    s.set_folder(str(other))
+    assert s.folder == other and I.resolve_folder(tmp_path, "finish", None) == other

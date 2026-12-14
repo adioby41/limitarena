@@ -120,7 +120,30 @@ def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT С
     pl.addWidget(pch)
     pimg = QLabel()
     pimg.setWordWrap(True)
-    pl.addWidget(pimg)
+    irow = QHBoxLayout()
+    irow.addWidget(pimg, 1)
+    ipick = QPushButton("Папка снимков…")
+    iopen = QPushButton("Открыть")
+    irow.addWidget(ipick)
+    irow.addWidget(iopen)
+    pl.addLayout(irow)
+
+    def pick_images():
+        if not _images:
+            return
+        from PySide6.QtWidgets import QFileDialog
+        d = QFileDialog.getExistingDirectory(w, "Куда Lynx сохраняет снимки (его «Выходной каталог»)",
+                                             str(_images[0].folder))
+        if d:
+            _images[0].set_folder(d.replace("/", "\\") if sys.platform == "win32" else d)
+    ipick.clicked.connect(pick_images)
+
+    def open_images():
+        if _images:
+            from PySide6.QtGui import QDesktopServices
+            from PySide6.QtCore import QUrl
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(_images[0].folder)))
+    iopen.clicked.connect(open_images)
     prow = QHBoxLayout()
     pkey = QLineEdit()
     pkey.setPlaceholderText("Ключ портала BFLA-… (из настроек соревнования на портале)")
@@ -246,6 +269,8 @@ def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT С
                 parts.append(f"{k}: отправлено {v['sent']}, принято {v['acked']} ({t})")
             pch.setText("   ".join(parts) or "Каналов для портала нет (для FieldLynx нужен номер сектора)")
             pimg.setVisible(bool(_images))
+            ipick.setVisible(bool(_images))
+            iopen.setVisible(bool(_images))
             if _images:
                 s = _images[0].cached
                 ic = COLORS.get(s["level"], "#8C9196")
@@ -254,7 +279,7 @@ def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT С
                              + (f", ждёт {s['waiting']}" if s["waiting"] else "")
                              + (f", не принято {s['rejected']}" if s["rejected"] else "")
                              + (", портал не принял ключ — нужен новый" if s.get("bad_key") else "") + "</span>"
-                             + f" · папка {s['folder']}" + (f" · последний {s['last']}" if s["last"] else ""))
+                             + f" · папка {_images[0].folder}" + (f" · последний {s['last']}" if s["last"] else ""))
             if tray is not None:
                 tray.setIcon(dot(col))
                 tray.setToolTip(f"{title} · портал: {st['text']}")

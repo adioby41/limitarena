@@ -276,6 +276,7 @@ def attach_images(col, home: Path, arg: str | None = None, rc: str | None = None
     get_db = lambda: col.store.db
     col.images = I.ImageSender(home, kind, folder, lambda: col.portal.key if col.portal else "", col.portal.url,
                                lookup=I.store_lookup(get_db), known_events=I.store_events(get_db))
+    col.images.dir_file = I.dir_file(home, kind, col.cfg.sector)
     from .window import set_images
     set_images(col.images)
     # Lynx сам снимки не выгружает — просим его по Remote Control (порт 7100 / 7101)

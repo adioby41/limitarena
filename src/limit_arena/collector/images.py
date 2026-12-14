@@ -126,9 +126,16 @@ class ImageSender:
         self.last = ""
         self._busy = False
         self.bad_key = ""                        # портал ответил bad_key на этот ключ — ждём новый
+        self.dir_file: Path | None = None        # images_*.dir — куда запомнить папку, выбранную в окне
         self.cached = self.status()               # окно и объявление читают это (база — только в потоке Сборщика)
 
     # ---------- папка ----------
+    def set_folder(self, folder: str) -> None:
+        """Папка выбрана в окне Сборщика: запомнить и сразу следить за ней (старые файлы в ней не уйдут)."""
+        self.folder = Path(folder)
+        if self.dir_file is not None:
+            self.dir_file.write_text(str(folder).strip() + "\n", encoding="utf-8")
+        log.info("снимки: папка снимков теперь %s", self.folder)
     def _mine(self, name: str) -> tuple[str, tuple] | None:
         r = parse_name(name)
         return r if r and r[0] == self.kind else None
