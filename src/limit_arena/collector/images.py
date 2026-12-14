@@ -110,7 +110,7 @@ class ImageSender:
     def __init__(self, home: Path, kind: str, folder: Path, get_key: Callable[[], str], url: str,
                  lookup: Callable[[str, tuple], dict | None] | None = None,
                  known_events: Callable[[], set] | None = None,
-                 post: Callable[..., tuple[int, dict]] | None = None, render: bool = False) -> None:
+                 post: Callable[..., tuple[int, dict]] | None = None, render: bool = True) -> None:
         self.home, self.kind, self.folder = home, kind, Path(folder)
         self.get_key, self.url = get_key, image_url(url)
         self.lookup = lookup or (lambda k, c: None)
