@@ -173,6 +173,7 @@ def test_lynx_rc_export(tmp_path):
     assert I.parse_name(R.field_name(["15", "1", "1"], "121", 2)) == ("field", (15, 1, 1, "121", 2))
     assert not R.heat_complete([{"place": "1", "name": "A"}, {"place": "", "name": "B", "time": ""}])
     assert R.heat_complete([{"place": "1", "name": "A"}, {"place": "", "name": "B", "time": "DNS"}])
+    assert R.heat_complete([{"place": "1", "name": "A"}, {"place": "", "name": "B", "time": "", "status": "DNF"}])
 
     got = []
 

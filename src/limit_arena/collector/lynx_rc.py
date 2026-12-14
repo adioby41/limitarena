@@ -45,7 +45,8 @@ def heat_complete(lines: list[dict]) -> bool:
     for l in rows:
         place = str(l.get("place") or "").strip().upper()
         tm = str(l.get("time") or "").strip().upper()
-        if not (place.isdigit() or place in _STATUSES or tm in _STATUSES):
+        st = str(l.get("status") or "").strip()            # разбор кладёт DNF/DNS/DQ сюда, место пустое
+        if not (place.isdigit() or st or place in _STATUSES or tm in _STATUSES):
             return False
     return any(str(l.get("place") or "").strip().isdigit() for l in rows)
 
@@ -66,6 +67,8 @@ class LynxExporter:
             t = d.get("type")
             if self.kind == "finish" and t == "heat" and d.get("kind") == "results":
                 lines = d.get("lines") or []
+                if not any(str(x).strip("0 ") for x in d.get("key") or []):   # забег без номера (000-0-00)
+                    continue
                 if not heat_complete(lines):
                     continue
                 fp = hashlib.sha1(json.dumps([(l.get("place"), l.get("bib"), l.get("time")) for l in lines],
