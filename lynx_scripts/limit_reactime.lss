@@ -1,0 +1,32 @@
+; LIMIT Арена: табло ReacTime Championship -> Сборщик LIMIT (127.0.0.1:1957)
+; В ReacTime: File -> Options -> Scoreboard: Script limit_reactime.lss, Code Set Unicode,
+; Serial Port network (connect) 1957 127.0.0.1, Results Auto, Paging выкл. (или Size 10).
+; Строки текста, поля через «;»:
+;   RTH;вид;круг;забег;название;OFFICIAL
+;   RTR;дорожка;номер;фамилия имя;принадлежность;реакция;место
+;   RTE
+;
+;;ResultsHeader
+;  \01 OFFICIAL/UNOFFICIAL  \02 Event name  \04 Event  \05 Round  \06 Heat
+\00RTH;
+\04%s;
+\05%s;
+\06%s;
+\02%s;
+\01%s\0d\0a
+
+;;Result
+;  \01 Place \02 Lane \03 Id \04 Name \05 Affiliation \0c ReacTime
+\00RTR;
+\02%s;
+\03%s;
+\04%s;
+\05%s;
+\0c%s;
+\01%s\0d\0a
+
+;;ResultsTrailer
+\00RTE\0d\0a
+
+;;Message
+\01RTM;%s\0d\0a
