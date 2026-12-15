@@ -59,5 +59,8 @@
     - тут же пересылает те же байты в FinishLynx (127.0.0.1:1958, ReacTime Port = listen 1958) и отдаёт ReacTime
       ответ FinishLynx → реакция в результатах FinishLynx и в .lif (как сейчас идёт в табло через \0c ReacTime).
     - Сборщик не запущен → ReacTime можно переключить напрямую на FinishLynx 1958 (SETUP).
+    - ReacTime тоже читает lynx.evt беговых (дорожки; не заявленные дорожки → Missing). Сборщик ставит kind=track
+      во входной каталог ReacTime (по умолчанию C:\Lynx; если ReacTime на компьютере FinishLynx — тот же файл).
+      Проверить, перечитывает ли ReacTime файл сам.
     Нужно записать (понедельник): lynx_spy.ps1 -Listen 1957 -NxPort 1958 на компьютере FinishLynx между ReacTime
     и FinishLynx + один сохранённый файл *.RIF. По ним — разбор формата и ответа FinishLynx.
