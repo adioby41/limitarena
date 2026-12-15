@@ -54,11 +54,10 @@
     По справке Lynx: ReacTime Championship → Database Options → «FinishLynx RIF Port» = Network (connect) IP:порт;
     в FinishLynx File → Options → Database → «ReacTime Port» = Network (listen) тот же порт. Запасной путь —
     файл EEE_R_HH.RIF в Output Directory ReacTime = входной каталог FinishLynx, импорт кнопкой.
-    Схема: ReacTime подключается к Сборщику на компьютере FinishLynx (порт 1957), Сборщик:
-    - разбирает RIF → реакция и фальстарт (<0,100) сразу после выстрела на табло и на портал;
-    - тут же пересылает те же байты в FinishLynx (127.0.0.1:1958, ReacTime Port = listen 1958) и отдаёт ReacTime
-      ответ FinishLynx → реакция в результатах FinishLynx и в .lif (как сейчас идёт в табло через \0c ReacTime).
-    - Сборщик не запущен → ReacTime можно переключить напрямую на FinishLynx 1958 (SETUP).
+    Схема (уточнено 15.12: у ReacTime есть свой вывод на табло со скриптами .lss, как у Lynx):
+    - ReacTime → FinishLynx напрямую по RIF Port (Сборщик в этой цепочке не нужен, ничего не ломает).
+    - ReacTime → табло limit_reactime.lss (наш скрипт) → Сборщик 1957 → реакция/фальстарт сразу после выстрела
+      на табло и портал. Results = Auto. Нужно: какие варианты в «Serial Port» (есть ли network), файлы *.lss ReacTime.
     - ReacTime тоже читает lynx.evt беговых (дорожки; не заявленные дорожки → Missing). Сборщик ставит kind=track
       во входной каталог ReacTime (по умолчанию C:\Lynx; если ReacTime на компьютере FinishLynx — тот же файл).
       Проверить, перечитывает ли ReacTime файл сам.
