@@ -37,9 +37,12 @@
 9. Стартовые с портала сами: Сборщик раз в 30 с спрашивает GET /lynx/ingest/evt/?kind=track|field по ключу
    (ETag / 304), при изменении атомарно пишет lynx.evt во «Входной каталог» Lynx (по умолчанию C:\Lynx),
    копия lynx.evt.bak, пустой/битый не пишет. ТЗ порталу: docs/tz_portal_evt_for_collector.md.
-10. FieldLynx: стартовые грузятся только через NetExchange, а NetExchange берёт их из файла lynx.evt (технич. виды).
-    Сборщик сектора скачивает kind=field и кладёт lynx.evt в папку, откуда читает NetExchange (папку выбрать кнопкой,
-    как «Папка снимков…»). Нужен скриншот настроек NetExchange с путём.
+10. FieldLynx через NetExchange (проверено 15.12 по скриншотам): NetExchange на компьютере фотофиниша, порт 1950,
+    читает lynx.evt из папки «Event Files» и раздаёт техвиды FieldLynx («Загрузить расписание»).
+    Сборщик ФОТОФИНИША качает оба файла: kind=track → C:\Lynx\lynx.evt (FinishLynx),
+    kind=field → C:\Lynx\Field\lynx.evt (NetExchange; папку создать, путь меняется кнопкой «Папка техники…»).
+    В NetExchange один раз: Event Files = C:\Lynx\Field, Results — как было. Сборщики секторов стартовые не качают.
+    SETUP: раздел про NetExchange.
     FinishLynx перечитывает lynx.evt из входного каталога сам (подтвердил Дима) — достаточно положить файл в папку.
     Если файл занят Lynx в момент замены — повтор через 5 с, в журнал «файл занят».
     Проверить в понедельник: грузит ли FieldLynx из файла.
