@@ -229,7 +229,7 @@ class Hub:
                 set_images(getattr(r.col, "images", None))
                 return
 
-    async def stop_role(self, rid: str) -> None:
+    async def stop_role(self, rid: str, why: str = "") -> None:
         r = self.roles.pop(rid, None)
         if r is None:
             return
@@ -245,7 +245,7 @@ class Hub:
         if rid != "reaction":
             kind, n = ("finish", 0) if rid == "finish" else ("field", int(rid.split(":")[1]))
             await self._open_detect(role_ports(kind, n))
-        log.info("автопоиск: %s нет %d с — жду снова", role_title(rid), int(self.idle))
+        log.info("автопоиск: %s — %s", role_title(rid), why or f"нет {int(self.idle)} с, жду снова")
         self._main_portal()
         self._status()
 
@@ -338,7 +338,7 @@ class Hub:
             await asyncio.gather(self.supervise(), self.startlists.run(), self._watch_verilynx())
         finally:
             for rid in list(self.roles):
-                await self.stop_role(rid)
+                await self.stop_role(rid, "Сборщик закрывается")
             self._close_detect(list(self._detect))
             self.nx.close()
             self.rt.close()
