@@ -242,6 +242,16 @@ class PortalLink:
         self._probe: asyncio.Future | None = None
         self._ws = None
 
+    def add_channel(self, ch: str, nb: int | None = None) -> None:
+        """Новый канал на ходу (ReacTime подключился к Сборщику фотофиниша): переподключиться с новым hello."""
+        if (ch, nb) in self.channels:
+            return
+        self.channels.append((ch, nb))
+        self.stats[_key(ch, nb)] = {"sent": 0, "acked": 0, "last_ack": 0.0}
+        log.info("портал: добавлен канал %s", ch)
+        if self.key:
+            self._reconnect()                            # портал читает каналы при подключении — заново
+
     # ---------- приём от Lynx ----------
     def enqueue(self, ch: str, nb: int | None, data: bytes, at: float | None = None) -> None:
         if not self.key or (ch, nb) not in self.channels or not data:
@@ -289,6 +299,9 @@ class PortalLink:
         log.info("портал: новый ключ %s", mask(self.key))
         # портал читает ключ только при подключении: открытое (или открывающееся) соединение
         # со старым ключом закрываем — run() подключится заново с новым
+        self._reconnect()
+
+    def _reconnect(self) -> None:
         loop = getattr(self, "loop", None)
         if loop is not None:
             def kick():

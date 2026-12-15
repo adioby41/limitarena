@@ -46,6 +46,7 @@ class Config:
     timer_port: int = 1955
     finish_port: int = 2000
     finish_timer_port: int = 2030
+    finish_stop_port: int = 2031       # limit_stop_time: время замирает на первом луче (время победителя)
     listen: bool = False               # обратный режим: Сборщик слушает
     ws_host: str = "0.0.0.0"
     ws_port: int = 8092
@@ -86,7 +87,8 @@ class Collector:
         self.journal = Journal(self.store, self.cfg.kind)
         if self.profile:
             log.info("мероприятие: %s (%s)", self.profile, self.store.path.name)
-        names = ("reaction",) if cfg.kind == "reaction" else ("results", "timer")
+        names = (("reaction",) if cfg.kind == "reaction" else
+                 ("results", "timer", "stop") if cfg.kind == "finish" else ("results", "timer"))
         self.portal = None                       # PortalLink — отправка на портал БФЛА (ставит __main__)
         self.images = None                       # ImageSender — снимки Lynx на портал (ставит __main__)
         self.lynx_rc = None                      # LynxExporter — просит Lynx выгрузить снимок
@@ -183,7 +185,9 @@ class Collector:
             return [("field", self.cfg.sector), ("field_board", self.cfg.sector)]
         return []
 
-    def _portal_ch(self, channel: str) -> tuple[str, int | None]:
+    def _portal_ch(self, channel: str) -> tuple[str, int | None] | None:
+        if channel == "stop":                               # limit_stop_time порталу не нужен
+            return None
         if self.cfg.kind == "reaction":
             return "reaction", None
         base = "finish" if self.cfg.kind == "finish" else "field"
@@ -193,9 +197,9 @@ class Collector:
     def feed(self, channel: str, data: bytes, record: bool = True, now: float | None = None) -> list[dict]:
         ch = self.channels[channel]
         ch.bytes += len(data)
-        if self.portal is not None:                         # сначала — в очередь на портал (на диск)
-            c, nb = self._portal_ch(channel)
-            self.portal.enqueue(c, nb, data)
+        pc = self._portal_ch(channel) if self.portal is not None else None
+        if pc is not None:                                  # сначала — в очередь на портал (на диск)
+            self.portal.enqueue(pc[0], pc[1], data)
         if record and self.cfg.raw:
             w = self._raw.get(channel) or self._raw.setdefault(
                 channel, RawWriter(self.raw_dir, self.cfg.node, channel))
@@ -211,7 +215,10 @@ class Collector:
                     self._timer_hint = True
                     log.warning("timer: по каналу таймера приходят результаты, а не время. "
                                 "В FieldLynx у табло таймера включите Settings... -> Output Athlete Timer.")
-                deltas.extend(self.state.apply(item))
+                if channel == "stop":
+                    deltas.extend(self.state.apply_stop(item))
+                else:
+                    deltas.extend(self.state.apply(item))
         except Exception:                                   # никогда не падаем
             log.exception("failed to process %d bytes on %s", len(data), channel)
         if deltas and self.lynx_rc is not None:
@@ -224,6 +231,22 @@ class Collector:
                 self.journal.observe(deltas, now)
             except Exception:
                 log.exception("journal")
+            self._broadcast(deltas)
+        return deltas
+
+    def apply_reaction(self, heat) -> list[dict]:
+        """Реакция от ReacTime (reactime.RtHeat): экранам фотофиниша и на портал (канал reaction, блок RIF)."""
+        rows = [{"lane": r.lane, "bib": r.bib, "name": f"{r.last} {r.first}".strip(), "reaction": r.reaction,
+                 "false_start": r.false_start} for r in heat.rows]
+        deltas: list[dict] = []
+        if self.cfg.kind == "finish":
+            try:
+                deltas = self.state.apply_reaction(heat.key, rows)
+            except Exception:
+                log.exception("реакция")
+        if self.portal is not None and getattr(self, "send_reaction_to_portal", True):
+            self.portal.enqueue("reaction", None, heat.rif().encode("utf-8"))
+        if deltas:
             self._broadcast(deltas)
         return deltas
 
@@ -548,6 +571,10 @@ class Collector:
         elif self.cfg.kind == "finish":
             await self._listen("results", self.cfg.finish_port)
             await self._listen("timer", self.cfg.finish_timer_port)
+            try:
+                await self._listen("stop", self.cfg.finish_stop_port)
+            except OSError:
+                log.warning("limit_stop_time: порт %d занят — время победителя по лучу не будет", self.cfg.finish_stop_port)
             log.info("waiting for FinishLynx on %s:%d (результаты) and %d (время)",
                      self.cfg.host, self.cfg.finish_port, self.cfg.finish_timer_port)
         elif self.cfg.listen:
