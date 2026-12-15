@@ -289,14 +289,20 @@ def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT С
     tick()
 
     def runner():
-        try:
-            work()
-            set_status("Сборщик остановлен.")
-        except SystemExit as e:
-            set_status(f"Сборщик остановлен (код {e.code}). Подробности — в журнале выше.")
-        except Exception:
-            logging.getLogger("collector").exception("Сборщик упал")
-            set_status("Ошибка — см. журнал выше. Закройте окно и запустите снова.")
+        # на соревнованиях Сборщик не должен останавливаться: после сбоя — сам запускается заново
+        import time as _t
+        while True:
+            try:
+                work()
+                set_status("Сборщик остановлен.")
+                return
+            except SystemExit as e:
+                set_status(f"Сборщик остановлен (код {e.code}). Подробности — в журнале выше.")
+                return
+            except Exception:
+                logging.getLogger("collector").exception("Сборщик упал — запускаю заново через 3 с")
+                set_status("Был сбой — Сборщик перезапущен сам. Подробности — в журнале выше.")
+                _t.sleep(3)
 
     def bring_up():
         """Окно — на видимый экран (монитор отключили / окно ушло за край) и наверх."""

@@ -7,7 +7,8 @@ General -> Remote Control = Network (listen), порт 7100; VeriLynx — скр
 File -> Ctrl+Shift+Options, порт 7101.
 
 Когда:
-  * фотофиниш — у всех в забеге есть место или статус (DNS/DNF/DQ); после правки мест — снова;
+  * фотофиниш — только спринт (до 400 м включительно), когда расставлены места 1–3 (оператор смотрит
+    на лидеров); после правки мест призёров — снова;
   * сектор — судья сохранил попытку (пришла новая отметка в потоке FieldLynx).
 Файл кладётся в папку снимков с именем, которое разбирает images.parse_name.
 """
@@ -51,6 +52,45 @@ def heat_complete(lines: list[dict]) -> bool:
     return any(str(l.get("place") or "").strip().isdigit() for l in rows)
 
 
+import re as _re
+SPRINT_MAX_M = 400                         # фотофиниш нужен на спринте: до 400 м включительно
+
+
+def event_distance(name: str) -> int | None:
+    """Дистанция из названия вида: «Бег 60 Мужчины» → 60, «100 Meter Hurdles» → 100,
+    «Эстафета 4x400» → 400 (этап), «Бег 800 шт» → 800. Нет числа — None."""
+    n = name or ""
+    m = _re.search(r"\d+\s*[xхX×Х]\s*(\d{2,5})", n)
+    if m:
+        return int(m.group(1))
+    m = _re.search(r"(?<![\w.])(\d{2,5})(?![\d.,])", n)
+    return int(m.group(1)) if m else None
+
+
+def is_sprint(name: str) -> bool:
+    d = event_distance(name)
+    return d is None or d <= SPRINT_MAX_M
+
+
+def leaders_placed(lines: list[dict]) -> list[dict] | None:
+    """Места 1–3 расставлены (или все, если в забеге меньше): снимок нужен, пока оператор смотрит
+    на лидеров, а не когда ставит последнего. Возвращает строки призёров или None."""
+    rows = [l for l in lines if (l.get("name") or l.get("bib") or "").strip()]
+    if not rows:
+        return None
+    places = {}
+    for l in rows:
+        p = str(l.get("place") or "").strip()
+        if p.isdigit():
+            places.setdefault(int(p), l)
+    need = min(3, len(rows))
+    if all(k in places for k in range(1, need + 1)):
+        return [places[k] for k in range(1, need + 1)]
+    if heat_complete(lines) and places:               # меньше трёх финишировали, остальные DNF/DQ
+        return [places[k] for k in sorted(places)][:3]
+    return None
+
+
 class LynxExporter:
     def __init__(self, kind: str, folder: Path, host: str = "127.0.0.1", port: int | None = None) -> None:
         self.kind, self.folder, self.host = kind, Path(folder), host
@@ -69,9 +109,12 @@ class LynxExporter:
                 lines = d.get("lines") or []
                 if not any(str(x).strip("0 ") for x in d.get("key") or []):   # забег без номера (000-0-00)
                     continue
-                if not heat_complete(lines):
+                if not is_sprint(d.get("name") or ""):        # выносливость (800 м и дальше) — без снимка
                     continue
-                fp = hashlib.sha1(json.dumps([(l.get("place"), l.get("bib"), l.get("time")) for l in lines],
+                top = leaders_placed(lines)
+                if not top:
+                    continue
+                fp = hashlib.sha1(json.dumps([(l.get("place"), l.get("bib"), l.get("time")) for l in top],
                                              ensure_ascii=False).encode()).hexdigest()
                 self._want(finish_name(d["key"]), fp, now)
             elif self.kind == "field" and t == "attempt" and d.get("mark"):

@@ -230,3 +230,37 @@ def test_folder_picked_in_window_is_remembered(tmp_path):
     other.mkdir()
     s.set_folder(str(other))
     assert s.folder == other and I.resolve_folder(tmp_path, "finish", None) == other
+
+
+def test_sprint_and_leaders_trigger():
+    from limit_arena.collector import lynx_rc as R
+    assert R.event_distance("Бег 60 Мужчины") == 60
+    assert R.event_distance("100 Meter Hurdles Women") == 100
+    assert R.event_distance("Эстафета 4x400 м Женщины") == 400
+    assert R.event_distance("Бег 800 шт Женщины") == 800
+    assert R.event_distance("Бег 60 м Юноши U18") == 60
+    assert R.is_sprint("Бег 400 м с/б") and not R.is_sprint("Бег 800 шт Женщины") and not R.is_sprint("Boys 3000 Meter")
+    assert R.is_sprint("Финиш")                                   # дистанции нет — снимок нужен
+    L = lambda *ps: [{"name": f"A{i}", "bib": str(i), "place": p, "time": ""} for i, p in enumerate(ps)]
+    assert R.leaders_placed(L("1", "2", "", "", "")) is None
+    assert [x["place"] for x in R.leaders_placed(L("1", "2", "3", "", ""))] == ["1", "2", "3"]
+    assert [x["place"] for x in R.leaders_placed(L("1", "2"))] == ["1", "2"]
+
+
+def test_export_on_leaders_not_on_last(tmp_path):
+    from limit_arena.collector import lynx_rc as R
+    ex = R.LynxExporter("finish", tmp_path)
+    lines = [{"name": f"A{i}", "bib": str(i), "place": "", "time": ""} for i in range(8)]
+    heat = {"type": "heat", "kind": "results", "key": ["1", "3", "1"], "name": "Бег 60 Мужчины", "lines": lines}
+    for i in range(3):
+        lines[i]["place"], lines[i]["time"] = str(i + 1), f"7.{i}"
+        ex.observe([heat], now=100 + i)
+    assert list(ex._due) == ["001-3-01.jpg"]
+    due = dict(ex._due)
+    for i in range(3, 8):                                             # дальше места — снимок не переснимается
+        lines[i]["place"], lines[i]["time"] = str(i + 1), f"8.{i}"
+        ex.observe([heat], now=110 + i)
+    assert ex._due == due
+    long = {"type": "heat", "kind": "results", "key": ["8", "3", "1"], "name": "Бег 800 шт Женщины", "lines": lines}
+    ex.observe([long], now=200)
+    assert "008-3-01.jpg" not in ex._due
