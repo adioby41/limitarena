@@ -73,10 +73,17 @@ def _logo(p, img_w: int, img_h: int, u: float) -> None:
     logo = QImage(str(ASSETS / "logo.png"))
     if logo.isNull():
         return
-    h = 70 * u
+    from PySide6.QtGui import QColor
+    h = 56 * u
     w = h * logo.width() / max(1, logo.height())
-    m = 28 * u
-    p.drawImage(QRectF(img_w - w - m, img_h - h - m, w, h), logo)
+    m, pad = 24 * u, 14 * u
+    # логотип на тёмной плашке: на светлом снимке (белая дорожка) без неё он сливается
+    c = QColor(DARK)
+    c.setAlpha(235)
+    p.setPen(QColor(0, 0, 0, 0))
+    p.setBrush(c)
+    p.drawRoundedRect(QRectF(img_w - w - m - 2 * pad, img_h - h - m - 2 * pad, w + 2 * pad, h + 2 * pad), 12 * u, 12 * u)
+    p.drawImage(QRectF(img_w - w - m - pad, img_h - h - m - pad, w, h), logo)
 
 
 def _card(p, x: float, y: float, w: float, h: float, u: float, stripe: str = ACCENT) -> None:
