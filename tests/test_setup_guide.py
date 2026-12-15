@@ -33,17 +33,29 @@ def test_memo_and_copy():
 
 
 def test_dialog_builds(tmp_path):
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtWidgets import QApplication
-    app = QApplication.instance() or QApplication([])
-    from limit_arena.collector.setup_window import SetupDialog
-    hub = H.Hub(tmp_path, make_collector=lambda *a: None)
-    d = SetupDialog(None, tmp_path, lambda: hub, lambda: None, "1.0.8")
-    assert d.stack.currentIndex() == 0 and d.pick.layout().count() == 5
-    d.open_program("field")
-    assert d.stack.currentIndex() == 1 and d.title.text().startswith("FieldLynx")
-    d.sector.setValue(11)
-    assert d.title.text() == "FieldLynx · сектор 11"
-    d.show_pick()
-    assert d.stack.currentIndex() == 0
-    d.dlg.close()
+    """В отдельном процессе: в общем прогоне уже есть QGuiApplication (тесты QML), виджетам нужен QApplication."""
+    import subprocess
+    import sys
+    code = """
+import os, sys
+from pathlib import Path
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from limit_arena.collector import hub as H
+from limit_arena.collector.setup_window import SetupDialog
+tmp = Path(sys.argv[1])
+hub = H.Hub(tmp, make_collector=lambda *a: None)
+d = SetupDialog(None, tmp, lambda: hub, lambda: None, "1.0.8")
+assert d.stack.currentIndex() == 0 and d.pick.layout().count() == 5
+d.open_program("field")
+assert d.stack.currentIndex() == 1 and d.title.text().startswith("FieldLynx")
+d.sector.setValue(11)
+assert d.title.text() == "FieldLynx · сектор 11", d.title.text()
+d.show_pick()
+assert d.stack.currentIndex() == 0
+print("OK")
+"""
+    env = dict(os.environ, PYTHONPATH=str(__import__("pathlib").Path(__file__).parents[1] / "src"))
+    r = subprocess.run([sys.executable, "-c", code, str(tmp_path)], capture_output=True, text=True, timeout=60, env=env)
+    assert "OK" in r.stdout, r.stderr[-2000:]
