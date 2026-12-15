@@ -1,5 +1,4 @@
-' LIMIT јрена Ч запуск без чЄрного окна консоли
+' LIMIT јрена Ч Ёкран: окно запуска (что показывать и где)
 Set sh = CreateObject("WScript.Shell")
 sh.CurrentDirectory = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
-' “абло на 2-й монитор (“¬, проектор) во весь экран. —борщик выбираетс€ в  онтроллере.
-sh.Run "LimitScreen.exe --mode full", 1, False
+sh.Run "LimitScreen.exe", 1, False

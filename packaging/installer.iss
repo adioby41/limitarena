@@ -77,17 +77,19 @@ Source: "{#SRC}\Docs\*"; DestDir: "{app}\Docs"; Flags: ignoreversion sharedfile
 ; ReacTime теперь находит обычный Сборщик сам (1.0, 15.12.2026)
 Type: files; Name: "{app}\Collector\Collector_ReacTime.vbs"
 Type: files; Name: "{group}\LIMIT Collector ReacTime.lnk"
+; LED — теперь «Маленький» в окне запуска Экрана
+Type: files; Name: "{app}\Screen\Screen_LED.vbs"
+Type: files; Name: "{group}\LIMIT Screen LED.lnk"
 
 [Icons]
 #if PART == "control"
 Name: "{group}\LIMIT Controller"; Filename: "{app}\Controller\LimitControl.exe"; WorkingDir: "{app}\Controller"
 Name: "{autodesktop}\LIMIT Controller"; Filename: "{app}\Controller\LimitControl.exe"; WorkingDir: "{app}\Controller"; Tasks: desktop
 #elif PART == "screen"
-Name: "{group}\LIMIT Screen"; Filename: "{app}\Screen\LimitScreen.exe"; Parameters: "--mode full"; WorkingDir: "{app}\Screen"
-Name: "{group}\LIMIT Screen Big"; Filename: "{app}\Screen\LimitScreen.exe"; Parameters: "--mode full --layout big --home big"; WorkingDir: "{app}\Screen"
-Name: "{group}\LIMIT Screen LED"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\Screen\Screen_LED.vbs"""; WorkingDir: "{app}\Screen"; IconFilename: "{app}\Screen\LimitScreen.exe"
+Name: "{group}\LIMIT Screen"; Filename: "{app}\Screen\LimitScreen.exe"; WorkingDir: "{app}\Screen"
+Name: "{group}\LIMIT Screen Big"; Filename: "{app}\Screen\LimitScreen.exe"; Parameters: "--type big"; WorkingDir: "{app}\Screen"
 Name: "{group}\LIMIT Screen Ruler"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\Screen\Screen_Ruler.vbs"""; WorkingDir: "{app}\Screen"; IconFilename: "{app}\Screen\LimitScreen.exe"
-Name: "{autodesktop}\LIMIT Screen"; Filename: "{app}\Screen\LimitScreen.exe"; Parameters: "--mode full"; WorkingDir: "{app}\Screen"; Tasks: desktop
+Name: "{autodesktop}\LIMIT Screen"; Filename: "{app}\Screen\LimitScreen.exe"; WorkingDir: "{app}\Screen"; Tasks: desktop
 #else
 Name: "{group}\LIMIT Collector"; Filename: "{app}\Collector\LimitCollector.exe"; WorkingDir: "{app}\Collector"
 Name: "{autodesktop}\LIMIT Collector"; Filename: "{app}\Collector\LimitCollector.exe"; WorkingDir: "{app}\Collector"; Tasks: desktop

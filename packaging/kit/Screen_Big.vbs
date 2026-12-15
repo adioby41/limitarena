@@ -1,5 +1,4 @@
-' LIMIT јрена Ч запуск без чЄрного окна консоли
+' LIMIT јрена Ч Ёкран: окно запуска, выбран большой Full HD
 Set sh = CreateObject("WScript.Shell")
 sh.CurrentDirectory = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
-' Ѕольшой экран стадиона Full HD: таблицы, программа, медиа.
-sh.Run "LimitScreen.exe --mode full --layout big --home big", 1, False
+sh.Run "LimitScreen.exe --type big", 1, False

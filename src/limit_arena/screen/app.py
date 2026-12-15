@@ -43,6 +43,20 @@ class _KeyFilter(QObject):
         return False
 
 
+class _CloseFilter(QObject):
+    """Закрытие окна табло (Alt+F4, крестик) — не сразу: сначала спросить."""
+    def __init__(self, cb) -> None:
+        super().__init__()
+        self.cb = cb
+
+    def eventFilter(self, obj, ev) -> bool:
+        if ev.type() == QEvent.Close:
+            ev.ignore()
+            QTimer.singleShot(0, self.cb)
+            return True
+        return False
+
+
 def _ver() -> str:
     from .. import __version__
     return __version__
@@ -120,21 +134,14 @@ class ScreenApp:
         if preview is None:
             preview = target is not QGuiApplication.primaryScreen() and mode not in ("overlay", "window")
         self.pv = None
+        self.pv_on_top = bool(pv_on_top)
+        self._background, self._cache_dir = background, cache_dir
         if preview:
-            self.pv = make_view(self.sv, layout, background, media_dir=cache_dir)
-            self.pv.setTitle(f"LIMIT Экран v{_ver()} — предпросмотр")
-            base_w, base_h = {"compact": (336, 168), "ruler": (1680, 168)}.get(layout, (1920, 1080))
-            k = {"compact": 640 / 336, "ruler": 0.6}.get(layout, 0.4)
-            self.pv.resize(int(base_w * k), int(base_h * k))
-            self.pv.setScreen(QGuiApplication.primaryScreen())
-            # поверх остальных окон (клавиша T в окне — вкл/выкл, выбор запоминается)
-            self.pv_on_top = bool(pv_on_top)
-            self._apply_pv_flags()
-            self._pv_filter = _KeyFilter(self._toggle_pv_on_top)
-            self.pv.installEventFilter(self._pv_filter)
-            self.pv.show()
-            from ..winapp import exe_icon
-            exe_icon(self.pv)
+            self._make_pv()
+        # Alt+F4 на табло — спросить (табло погаснет); «Свернуть в трей» — окно само не возвращается
+        self.out_hidden = False
+        self._close_filter = _CloseFilter(self._on_out_close)
+        self.out.installEventFilter(self._close_filter)
 
         self._place()
         app.screenAdded.connect(lambda *_: self._place())
@@ -148,7 +155,88 @@ class ScreenApp:
         log.info("screen: mode=%s layout=%s monitor=%s geometry=%s keep_awake=%s",
                  mode, layout, monitor, geometry, keep_awake())
 
-    # ---------- предпросмотр ----------
+    # ---------- предпросмотр (мини-окно с живой копией табло) ----------
+    def _make_pv(self) -> None:
+        layout = self.layout
+        self.pv = make_view(self.sv, layout, self._background, media_dir=self._cache_dir)
+        self.pv.setTitle(f"LIMIT Экран v{_ver()} — предпросмотр")
+        base_w, base_h = {"compact": (336, 168), "ruler": (1680, 168)}.get(layout, (1920, 1080))
+        k = {"compact": 640 / 336, "ruler": 0.6}.get(layout, 0.4)
+        self.pv.resize(int(base_w * k), int(base_h * k))
+        self.pv.setScreen(QGuiApplication.primaryScreen())
+        # поверх остальных окон (клавиша T в окне — вкл/выкл, выбор запоминается)
+        self._apply_pv_flags()
+        self._pv_filter = _KeyFilter(self._toggle_pv_on_top)
+        self.pv.installEventFilter(self._pv_filter)
+        self.pv.show()
+        from ..winapp import exe_icon
+        exe_icon(self.pv)
+
+    def show_mini(self) -> None:
+        if self.pv is None:
+            self._make_pv()
+        self.pv.show()
+        self.pv.raise_()
+        self.pv.requestActivate()
+
+    # ---------- табло: свернуть в трей / закрыть ----------
+    def out_shown(self) -> bool:
+        return not self.out_hidden and self.out.isVisible()
+
+    def toggle_out(self) -> None:
+        if self.out_shown():
+            self.out_hidden = True
+            self.out.hide()
+            log.info("табло свёрнуто в трей")
+        else:
+            self.out_hidden = False
+            self._full_once = False
+            self._place()
+            self.out.show()
+            self.out.raise_()
+            log.info("табло показано")
+
+    def show_all(self) -> None:
+        if self.out_hidden:
+            self.toggle_out()
+        if self.pv is not None:
+            self.show_mini()
+
+    def ask_quit(self) -> None:
+        from PySide6.QtWidgets import QMessageBox
+        box = QMessageBox()
+        box.setWindowTitle("LIMIT Экран")
+        box.setText("Закрыть Экран? Табло погаснет.")
+        box.setWindowFlags(box.windowFlags() | Qt.WindowStaysOnTopHint)
+        box.addButton("Отмена", QMessageBox.RejectRole)
+        yes = box.addButton("Закрыть", QMessageBox.DestructiveRole)
+        box.exec()
+        if box.clickedButton() is yes:
+            log.info("Экран закрыт из трея")
+            self.app.quit()
+
+    def _on_out_close(self) -> None:
+        """Alt+F4 / крестик на табло: Отмена · Свернуть в трей · Закрыть."""
+        from PySide6.QtWidgets import QMessageBox
+        box = QMessageBox()
+        box.setWindowTitle("LIMIT Экран")
+        box.setText("Закрыть Экран? Табло погаснет.")
+        box.setInformativeText("«Свернуть в трей» — табло спрячется, Экран продолжит работать; вернуть — значок в трее.")
+        box.setWindowFlags(box.windowFlags() | Qt.WindowStaysOnTopHint)
+        cancel = box.addButton("Отмена", QMessageBox.RejectRole)
+        tray = box.addButton("Свернуть в трей", QMessageBox.ActionRole)
+        close = box.addButton("Закрыть", QMessageBox.DestructiveRole)
+        box.setDefaultButton(cancel)
+        box.exec()
+        b = box.clickedButton()
+        if b is tray:
+            self.out_hidden = True
+            self.out.hide()
+            log.info("табло свёрнуто в трей (Alt+F4)")
+        elif b is close:
+            log.info("Экран закрыт (Alt+F4)")
+            self.app.quit()
+
     def _apply_pv_flags(self) -> None:
         f = _DECORATED | (Qt.WindowStaysOnTopHint if self.pv_on_top else Qt.Widget)
         self.pv.setFlags(f)
@@ -203,6 +291,8 @@ class ScreenApp:
         return QGuiApplication.primaryScreen()
 
     def _place(self) -> None:
+        if getattr(self, "out_hidden", False):           # свернули в трей — окно само не возвращается
+            return
         s = self._target_screen()
         if self.mode == "window":
             if not self.out.isVisible():

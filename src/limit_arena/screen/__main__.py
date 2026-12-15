@@ -48,7 +48,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--collector", default=None, help="адрес Сборщика (по умолчанию — последний, что выбрал Контроллер)")
     p.add_argument("--name", default=None, help="имя экрана для Контроллера")
     p.add_argument("--control-port", type=int, default=8094, help="порт для Контроллера (0 — любой свободный, -1 — выключить)")
-    p.add_argument("--mode", choices=["full", "led", "overlay", "window"], default="full")
+    p.add_argument("--mode", choices=["full", "led", "overlay", "window"], default=None,
+                   help="без --mode — окно запуска (что показывать и где)")
+    p.add_argument("--type", choices=["small", "big", "ruler"], default=None, help="окно запуска: какой тип выбран")
+    p.add_argument("--start", action="store_true", help="без окна запуска — как выбрано в прошлый раз")
     p.add_argument("--monitor", default=None, help="номер монитора (1, 2…) или часть его имени")
     p.add_argument("--geometry", type=parse_geometry, default=None, help="X,Y,W,H для led/overlay")
     p.add_argument("--layout", choices=["auto", "standard", "compact", "big", "ruler"], default="auto",
@@ -61,7 +64,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--home", type=Path, default=None)
     a = p.parse_args(argv)
 
-    home = a.home or home_dir()
+    base = home_dir()
+    home = a.home or base
     (home / "logs").mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
                         handlers=[RotatingFileHandler(home / "logs" / "screen.log", maxBytes=5_000_000,
@@ -72,7 +76,36 @@ def main(argv: list[str] | None = None) -> None:
 
     # Пиксель в пиксель: масштабирование Windows не применяется (ТЗ п. 7.1).
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")
-    from PySide6.QtGui import QGuiApplication
+    from ..winapp import set_app_id
+    set_app_id("Screen")
+    from PySide6.QtWidgets import QApplication             # QApplication — ради значка в трее и окна запуска
+    app = QApplication(sys.argv[:1])
+    app.setQuitOnLastWindowClosed(False)                   # окна закрыли — экран живёт в трее
+    from PySide6.QtGui import QIcon
+    _ico = Path(__file__).resolve().parent.parent / "screen" / "assets" / "icons" / "screen.png"
+    if _ico.exists():
+        app.setWindowIcon(QIcon(str(_ico)))
+    app.setApplicationName("LIMIT Экран")
+
+    launch = None
+    if a.mode is None and not a.demo:                      # окно запуска: что показывать и где
+        from . import launcher as L
+        if a.start:
+            _wait_port(8094)                               # перезапуск из трея: старый Экран ещё закрывается
+            launch = L.remembered(base, a.type, len(app.screens()))
+        else:
+            launch = L.Launcher(base, a.type, allow_auto=not _screen_running()).run()
+            if launch is None:
+                return
+        la = L.to_args(launch, [(s.geometry().x(), s.geometry().y(), s.geometry().width(), s.geometry().height())
+                                for s in app.screens()])
+        a.mode, a.layout, a.geometry, a.monitor, a.preview = (la["mode"], la["layout"], la["geometry"],
+                                                              la["monitor"], la["preview"])
+        if la["home"] and a.home is None:
+            home = base / la["home"]
+            (home / "logs").mkdir(parents=True, exist_ok=True)
+        log.info("окно запуска: %s", launch)
+    a.mode = a.mode or "full"
     from .app import ScreenApp
 
     # настройки, которые меняет Контроллер (Сборщик, имя), живут рядом с программой
@@ -113,16 +146,6 @@ def main(argv: list[str] | None = None) -> None:
         control_port = free_port(control_port)     # второй экран на этом же ПК — следующий свободный
 
     from ..licence import Guard
-    from ..winapp import set_app_id
-    set_app_id("Screen")
-    from PySide6.QtWidgets import QApplication             # QApplication — ради значка в трее
-    app = QApplication(sys.argv[:1])
-    app.setQuitOnLastWindowClosed(False)                   # окна закрыли — экран живёт в трее
-    from PySide6.QtGui import QIcon
-    _ico = Path(__file__).resolve().parent.parent / "screen" / "assets" / "icons" / "screen.png"
-    if _ico.exists():
-        app.setWindowIcon(QIcon(str(_ico)))
-    app.setApplicationName("LIMIT Экран")
     scr = ScreenApp(app, url=collector, mode=a.mode, layout=a.layout, monitor=a.monitor,
               geometry=a.geometry, background=a.background, preview=a.preview, demo=a.demo,
               control_port=control_port, ident={"id": settings["id"], "name": name, "group": settings.get("group", "")},
@@ -130,12 +153,46 @@ def main(argv: list[str] | None = None) -> None:
               program=settings.get("program"), profile=settings.get("profile", ""),
               profiles=settings.get("profiles") or {}, pv_on_top=settings.get("preview_on_top", True),
               licence=Guard(home), ruler=settings.get("ruler"), flags=settings.get("flags", True), size=settings.get("size", ""))
-    tray = _tray(app, scr, name)
+    scr.launch = launch
+    tray = _tray(app, scr, name, base)
+    scr.tray = tray
     sys.exit(app.exec())
 
 
-def _tray(app, scr, name: str):
-    """Значок в трее: экран запущен, даже если окно закрыто (Alt+F4) или на другом мониторе."""
+def _screen_running(port: int = 8094) -> bool:
+    """На этом компьютере уже открыт Экран (его порт для Контроллера занят) — второй сам не запускаем."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("0.0.0.0", port))
+        return False
+    except OSError:
+        return True
+    finally:
+        s.close()
+
+
+def _wait_port(port: int, sec: float = 4.0) -> None:
+    import time
+    end = time.time() + sec
+    while _screen_running(port) and time.time() < end:
+        time.sleep(0.2)
+
+
+def restart(launch: dict) -> None:
+    """Новый Экран с выбором из окна запуска, этот — закрыть."""
+    from PySide6.QtCore import QProcess
+    from PySide6.QtWidgets import QApplication
+    args = ["--start", "--type", launch["type"]]
+    if getattr(sys, "frozen", False):
+        QProcess.startDetached(sys.executable, args)
+    else:
+        QProcess.startDetached(sys.executable, ["-m", "limit_arena.screen", *args])
+    QApplication.instance().quit()
+
+
+def _tray(app, scr, name: str, base: Path | None = None):
+    """Значок в трее: Экран запущен, даже если табло свёрнуто (Alt+F4) или на другом мониторе.
+    Меню: Показать / свернуть табло · Показать мини-окно · Настройки запуска… · Закрыть Экран."""
     from PySide6.QtWidgets import QMenu, QSystemTrayIcon
     if not QSystemTrayIcon.isSystemTrayAvailable():
         app.setQuitOnLastWindowClosed(True)
@@ -143,15 +200,21 @@ def _tray(app, scr, name: str):
     tray = QSystemTrayIcon(app.windowIcon(), app)
     tray.setToolTip(f"LIMIT Экран · {name}")
     menu = QMenu()
-    def show():
-        for w in (scr.pv, scr.out):
-            if w is not None:
-                w.show(); w.raise_(); w.requestActivate()
-    menu.addAction("Показать окно", show)
+    act = menu.addAction("Свернуть табло", scr.toggle_out)
+    menu.aboutToShow.connect(lambda: act.setText("Свернуть табло" if scr.out_shown() else "Показать табло"))
+    menu.addAction("Показать мини-окно", scr.show_mini)
+
+    def settings():
+        from . import launcher as L
+        cur = getattr(scr, "launch", None)
+        got = L.Launcher(base or home_dir(), cur["type"] if cur else None, cfg=cur, allow_auto=False, restart=True).run()
+        if got is not None:
+            restart(got)
+    menu.addAction("Настройки запуска…", settings)
     menu.addSeparator()
-    menu.addAction("Закрыть экран", app.quit)
+    menu.addAction("Закрыть Экран", scr.ask_quit)
     tray.setContextMenu(menu)
-    tray.activated.connect(lambda reason: show() if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
+    tray.activated.connect(lambda reason: scr.show_all() if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
     tray.show()
     tray._menu = menu
     return tray
