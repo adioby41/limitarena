@@ -79,7 +79,12 @@ async def announce_forever(info_fn, port: int = DISCOVERY_PORT, targets=("255.25
                 for _, s in socks:
                     s.close()
                 socks, made = _sockets(), time.time()
-            data = encode(info_fn())
+            try:
+                data = encode(info_fn())
+            except Exception:                      # сбой в сборе сведений не должен ронять программу
+                log.exception("announce")
+                await asyncio.sleep(every)
+                continue
             for ip, s in socks:
                 # адресные цели (127.0.0.1, IP Контроллера) — одним общим сокетом; broadcast — через каждый адаптер
                 dests = [t for t in targets if not ip or t == "255.255.255.255"]

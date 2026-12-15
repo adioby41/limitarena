@@ -14,6 +14,7 @@ import logging
 import secrets
 import sqlite3
 import ssl
+import threading
 import time
 from pathlib import Path
 
@@ -94,12 +95,43 @@ def _key(ch: str, nb: int | None) -> str:
     return f"{ch}:{nb}" if nb else ch
 
 
+class _Res:
+    def __init__(self, rows, rowcount):
+        self._rows, self.rowcount = rows, rowcount
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self):
+        return self._rows
+
+    def __iter__(self):
+        return iter(self._rows)
+
+
+class _LockedDB:
+    """Одно соединение sqlite читают два потока (окно и цикл Сборщика): каждый запрос целиком под замком,
+    иначе курсоры перемешиваются и COUNT(*) возвращает None (падение 15.12.2026)."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn, self.lock = conn, threading.RLock()
+
+    def execute(self, sql: str, args=()):
+        with self.lock:
+            cur = self.conn.execute(sql, args)
+            return _Res(cur.fetchall(), cur.rowcount)
+
+    def close(self) -> None:
+        with self.lock:
+            self.conn.close()
+
+
 class Outbox:
     """Очередь на диске: кусок пишется до отправки, удаляется после ack. seq не сбрасывается."""
 
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
+        self.db = _LockedDB(sqlite3.connect(str(path), isolation_level=None, check_same_thread=False))
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.execute("CREATE TABLE IF NOT EXISTS outbox (ch TEXT, nb INTEGER, seq INTEGER, at REAL, data BLOB,"
@@ -162,10 +194,12 @@ class Outbox:
             for c, n in channels:
                 args += [c, n or 0]
         sql = "SELECT COUNT(*) FROM outbox" + (" WHERE " + " AND ".join(where) if where else "")
-        return self.db.execute(sql, args).fetchone()[0]
+        row = self.db.execute(sql, args).fetchone()
+        return int(row[0]) if row else 0
 
     def size(self) -> int:
-        return self.db.execute("SELECT COALESCE(SUM(LENGTH(data)),0) FROM outbox").fetchone()[0]
+        row = self.db.execute("SELECT COALESCE(SUM(LENGTH(data)),0) FROM outbox").fetchone()
+        return int(row[0]) if row else 0
 
     def trim(self, limit: int = MAX_QUEUE) -> bool:
         """Очередь больше лимита: выбросить старое табло (результаты не трогать). True — было переполнение."""
