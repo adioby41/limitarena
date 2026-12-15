@@ -226,34 +226,62 @@ def _race(tmp_path):
     return m, feed, run_to
 
 
-def test_long_race_winner_then_chase_then_results(tmp_path):
+def test_long_race_clock_with_leaders_then_winner_then_results(tmp_path):
+    """800 м и дальше (решение 15.12.2026): бегущее время крупно, под ним 1–3 места; время встало —
+    победитель 10 с, затем результаты."""
     m, feed, run_to = _race(tmp_path)
     run_to(100.0)
     p1 = [{"lane": 1, "bib": "1", "name": "ПЕТРОВ", "place": 1, "time": "14:01.20"}]
     feed("results", demo.finish_page("Results", "ПРЕДВАРИТЕЛЬНЫЕ", "Бег 5000 м", "", 1, 1, 1, p1), 100.2)
     run_to(101.0)
-    assert m.view(now=101.0)["mode"] == "finish"                        # 10 с — победитель
-    run_to(111.0)
-    v = m.view(now=111.0)
-    assert v["mode"] == "chase" and v["clockText"] == "111.0" and len(v["rows"]) == 1
+    v = m.view(now=101.0)
+    assert v["mode"] == "clock" and v["clockText"] == "101.0" and [r["surname"] for r in v["leaders"]] == ["ПЕТРОВ"]
     p2 = p1 + [{"lane": 2, "bib": "2", "name": "СИДОРОВ", "place": 2, "time": "14:15.30"}]
     feed("results", demo.finish_page("Results", "ПРЕДВАРИТЕЛЬНЫЕ", "Бег 5000 м", "", 1, 1, 1, p2), 115.2)
     run_to(116.0)
     v = m.view(now=116.0)
-    assert v["mode"] == "chase" and [r["surname"] for r in v["rows"]] == ["ПЕТРОВ", "СИДОРОВ"]
-    assert m.view(now=118.0)["mode"] == "results"                       # время встало — итог
+    assert v["mode"] == "clock" and [r["surname"] for r in v["leaders"]] == ["ПЕТРОВ", "СИДОРОВ"]
+    assert m.view(now=118.0)["mode"] == "finish"                        # время встало — победитель
+    assert m.view(now=127.5)["mode"] == "results"                       # через 10 с — результаты
+
+
+def test_long_race_provisional_plate(tmp_path):
+    m, feed, run_to = _race(tmp_path)
+    feed("results", demo.finish_page("Starts", "", "Бег 800 м", "", 1, 1, 1,
+                                     [{"lane": 1, "bib": "1", "name": "ПЕТРОВ", "place": "", "time": ""}]), 0.1)
+    run_to(110.0)
+    m.apply({"type": "delta", "items": [{"type": "provisional", "text": "1:50.0"}]}, now=110.1)
+    v = m.view(now=110.2)
+    assert v["mode"] == "clock" and v["leaders"][0]["provisional"] and v["leaders"][0]["time"] == "1:50.00"
+
+
+def test_sprint_provisional_big_then_winner(tmp_path):
+    m, feed, run_to = _race(tmp_path)
+    feed("results", demo.finish_page("Starts", "", "Бег 100 м", "", 1, 1, 1,
+                                     [{"lane": 4, "bib": "1", "name": "ПЕТРОВ", "place": "", "time": ""}]), 0.1)
+    run_to(11.0)
+    m.apply({"type": "delta", "items": [{"type": "provisional", "text": "10.4"}]}, now=11.1)
+    v = m.view(now=11.2)
+    assert v["mode"] == "clock" and v["provisional"] == "10.40" and v["clockStopped"]
+    p = [{"lane": 4, "bib": "1", "name": "ПЕТРОВ", "place": 1, "time": "10.41"},
+         {"lane": 5, "bib": "2", "name": "СИДОРОВ", "place": 2, "time": "10.55"}]
+    feed("results", demo.finish_page("Results", "ПРЕДВАРИТЕЛЬНЫЕ", "Бег 100 м", "", 1, 1, 1, p), 13.0)
+    run_to(14.0)
+    assert m.view(now=14.0)["mode"] == "finish"
+    run_to(24.0)
+    assert m.view(now=24.0)["mode"] == "results"
 
 
 def test_short_race_unchanged(tmp_path):
     m, feed, run_to = _race(tmp_path)
     run_to(110.0)
-    p = [{"lane": 1, "bib": "1", "name": "ПЕТРОВ", "place": 1, "time": "1:50.20"},
-         {"lane": 2, "bib": "2", "name": "СИДОРОВ", "place": 2, "time": "1:51.00"}]
-    feed("results", demo.finish_page("Results", "ПРЕДВАРИТЕЛЬНЫЕ", "Бег 1500 м", "", 1, 1, 1, p), 110.2)
+    p = [{"lane": 1, "bib": "1", "name": "ПЕТРОВ", "place": 1, "time": "47.20"},
+         {"lane": 2, "bib": "2", "name": "СИДОРОВ", "place": 2, "time": "48.00"}]
+    feed("results", demo.finish_page("Results", "ПРЕДВАРИТЕЛЬНЫЕ", "Бег 400 м", "", 1, 1, 1, p), 110.2)
     run_to(111.0)
     assert m.view(now=111.0)["mode"] == "finish"
     run_to(125.0)
-    assert m.view(now=125.0)["mode"] != "chase"
+    assert m.view(now=125.0)["mode"] == "results"
 
 
 def test_finish_clock_started_mid_way_or_corrected_from_picture(tmp_path):

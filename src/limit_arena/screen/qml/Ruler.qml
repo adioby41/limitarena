@@ -68,11 +68,24 @@ Item {
                 color: "#FFFFFF"; font.family: r.fnt; font.pixelSize: 40 * r.k
                 width: parent.width; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 20 * r.k
             }
-            Text {
+            Row {
                 visible: !!r.cur && !!r.cur.team
-                text: r.cur ? r.cur.team : ""
-                color: "#B9B9D9"; font.family: r.fnt; font.pixelSize: 26 * r.k
-                width: parent.width; elide: Text.ElideRight
+                spacing: 8 * r.k
+                width: parent.width
+                Image {                                      // флаг команды; «Флаги» в Контроллере выключают
+                    id: rflag
+                    readonly property string fk: r.cur ? String(r.cur.flag || "") : ""
+                    visible: fk !== "" && typeof availableFlags !== "undefined" && availableFlags.indexOf(fk) >= 0
+                    height: 26 * r.k; width: visible ? height * 1.5 : 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: visible ? r.theme.flags + fk + ".png" : ""
+                    fillMode: Image.PreserveAspectCrop; smooth: true
+                }
+                Text {
+                    text: r.cur ? r.cur.team : ""
+                    color: "#B9B9D9"; font.family: r.fnt; font.pixelSize: 26 * r.k
+                    width: parent.width - rflag.width - 8 * r.k; elide: Text.ElideRight
+                }
             }
         }
     }

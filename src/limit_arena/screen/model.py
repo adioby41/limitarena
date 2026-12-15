@@ -21,7 +21,8 @@ CLOCK_STALE_SEC = 1.0          # кадров нет дольше — часы �
 STOP_HOLD_SEC = 120.0          # остановившееся время держим на табло до результатов, но не дольше
 CLOCK_JUMP_SEC = 2.0          # время прыгнуло больше чем на 2 с — это новый старт (исправлен с картинки)
 MAX_RACE_SEC = 24 * 3600      # время суток идёт отдельным кадром (D), поэтому часы забега — любые до суток
-LONG_RACE_M = 1700            # длиннее — «погоня»: победитель, следующие по одному, внизу время забега
+SPRINT_MAX_M = 400            # спринт (решение 15.12.2026): до 400 м включительно; длиннее — «бегущее время + лидеры»
+LONG_RACE_M = SPRINT_MAX_M
 RACE_START_SEC = 60.0         # часы забега должны пройти через 0…60 с, иначе это не старт
 WINNER_SEC = 10.0             # на длинных: карточка победителя столько секунд
 FINISH_SEC = 6.0               # после финиша: сначала карточка победителя забега, потом таблица
@@ -259,6 +260,10 @@ class ScreenModel:
             self.message_at = now
         elif t == "time_of_day":
             d["time_of_day"] = it.get("text", "")
+        elif t == "provisional":               # время победителя по первому лучу (limit_stop_time)
+            d["provisional"] = dict(it, received=now)
+        elif t == "reaction":                  # реакция ReacTime (строки забега приходят отдельным heat)
+            d["reaction"] = it
 
     def _roster_put(self, ev, rd, bib, name, team, place, best) -> None:
         if not bib:
@@ -546,15 +551,32 @@ class ScreenModel:
         out["clockStopped"] = stopped
         rows = self._rows(heat) if heat else []
         only_winner = (heat and heat["kind"] == "results" and len(rows) == 1 and rows[0]["place"] == "1")
-        long_race = bool(heat) and event_distance(heat["name"]) > LONG_RACE_M
+        long_race = bool(heat) and event_distance(heat["name"]) > SPRINT_MAX_M
         first_at = None
         if results_fresh and rows and rows[0]["place"] == "1" and \
                 (heat["event_no"], heat["round"], heat["heat"]) in self._winner_seen:
             hk = (heat["event_no"], heat["round"], heat["heat"])
             first_at = self._winner_seen.setdefault(hk, now)
-        if results_fresh and long_race and running and first_at is not None:
-            # длинная дистанция, бегут ещё: 10 с победитель, затем «погоня»
-            mode = "finish" if now - first_at <= WINNER_SEC else "chase"
+        # предварительное время победителя (табло limit_stop_time замерло на первом луче) — этого забега
+        pv = d.get("provisional") or {}
+        prov = pv.get("text") or ""
+        if prov and (pv.get("received", 0) < self.clock_started_at or not self.clock_started_at):
+            prov = ""
+        out["provisional"] = ""
+        out["leaders"] = []
+        if long_race and (running or stopped) and not (results_fresh and first_at is not None and not running):
+            # 800 м и дальше: бегущее время крупно, пока идёт забег; под ним плашка — предварительное время
+            # победителя, после 1 места — 1, 2, 3 с фамилиями и временем
+            mode = "clock"
+            if results_fresh and rows and rows[0]["place"] == "1":
+                out["leaders"] = [r for r in rows if r["place"] in ("1", "2", "3")][:3]
+            elif prov:
+                out["leaders"] = [{"place": "1", "surname": "", "initial": "", "time": time_hundredths(prov),
+                                   "provisional": True, "flag": "", "flagLabel": ""}]
+        elif results_fresh and long_race and first_at is not None:
+            # время встало / кадры кончились — победитель крупно 10 с, затем результаты
+            t0 = max(first_at, timer.get("received") or first_at)
+            mode = "finish" if now - t0 <= WINNER_SEC else "results"
         elif (results_fresh and first_at is not None and now - first_at <= WINNER_SEC
               and not long_race):
             mode = "finish"                    # первый финишировал — победитель крупно 10 с
@@ -569,12 +591,16 @@ class ScreenModel:
             mode = "results"
         elif running or stopped:
             mode = "clock"
+            if prov:                           # спринт: победитель пересёк луч — крупно его предварительное время
+                out["provisional"] = time_hundredths(prov)
         elif heat:
             mode = "results" if heat["kind"] == "results" else "start"
         else:
             mode = "idle"
         out["mode"] = mode
         out["clockText"] = clock_text(timer.get("text", "")) if mode in ("clock", "chase") else ""
+        if out["provisional"]:
+            out["clockStopped"] = True
         if heat:
             out.update(eventName=event_title(heat["name"]), heatLabel=f"Забег {heat['heat']}",
                        official=bool(heat["official"]), wind=heat.get("wind") or "",

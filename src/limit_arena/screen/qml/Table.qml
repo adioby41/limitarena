@@ -94,17 +94,6 @@ Item {
         x: 0; y: t.top0; width: t.width
         height: t.scroll ? t.per * t.rowH : t.height - t.top0
         clip: t.scroll
-        // края списка при прокрутке — мягкие: сверху и снизу строки уходят в тень
-        Rectangle {
-            z: 2; visible: t.scroll && t.off > 1
-            width: parent.width; height: t.rowH * 0.7
-            gradient: Gradient { GradientStop { position: 0; color: "#E6000000" } GradientStop { position: 1; color: "#00000000" } }
-        }
-        Rectangle {
-            z: 2; visible: t.scroll && t.off < roll.dist - 1
-            y: parent.height - height; width: parent.width; height: t.rowH * 0.7
-            gradient: Gradient { GradientStop { position: 0; color: "#00000000" } GradientStop { position: 1; color: "#E6000000" } }
-        }
         Column {
             id: rowsCol
             x: t.cx; y: -t.off
@@ -151,7 +140,18 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     x: 6 * t.v; width: parent.width - 18 * t.v; height: 50 * t.v * t.f
                                     color: "#2A2A2A"
-                                    Text { anchors.centerIn: parent; width: parent.width - 12 * t.v
+                                    // флаг команды (если есть картинка) — слева от подписи; «Флаги» в Контроллере выключают
+                                    readonly property string fk: String(rowItem.r.flag || "")
+                                    readonly property bool hasFlag: fk !== "" && typeof availableFlags !== "undefined"
+                                                                    && availableFlags.indexOf(fk) >= 0
+                                    Image { id: tflag; visible: parent.hasFlag; x: 5 * t.v
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            height: parent.height - 10 * t.v; width: height * 1.5
+                                            source: parent.hasFlag ? theme.flags + parent.fk + ".png" : ""
+                                            fillMode: Image.PreserveAspectCrop; smooth: true }
+                                    Text { anchors.verticalCenter: parent.verticalCenter
+                                           x: parent.hasFlag ? tflag.width + 12 * t.v : 6 * t.v
+                                           width: parent.width - x - 6 * t.v
                                            horizontalAlignment: Text.AlignHCenter
                                            text: val; color: "#C8C8C8"; font.family: theme.font; font.pixelSize: 32 * t.v * t.f
                                            fontSizeMode: Text.HorizontalFit; minimumPixelSize: 18 * t.v }

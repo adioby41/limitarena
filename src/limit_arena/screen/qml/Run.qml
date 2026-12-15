@@ -38,19 +38,67 @@ Item {
     }
 
     // ---------- часы ----------
+    // спринт: победитель пересёк луч — вместо бегущего крупно его предварительное время;
+    // 800 м и дальше: бегущее время меньше, под ним плашка лидеров (1 · 1:50.00 · предварительно → 1, 2, 3)
+    readonly property var leaders: (w.mode === "clock" && view.leaders) ? view.leaders : []
+    readonly property bool prov: w.mode === "clock" && !!view.provisional
     RollClock {
         id: clock
         visible: w.mode === "clock"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: 32 * u + (126 * u - height) / 2
+        y: w.leaders.length ? 32 * u + ((w.leaders.length > 1 ? 66 : 78) * u - height) / 2
+                            : 32 * u + ((w.prov ? 104 : 126) * u - height) / 2
         theme: w.theme
-        text: view.clockText || ""
+        text: w.prov ? view.provisional : (view.clockText || "")
         stopped: !!view.clockStopped
-        fontPx: 118 * u
+        fontPx: (w.leaders.length > 1 ? 62 : (w.leaders.length ? 76 : (w.prov ? 100 : 118))) * u
         maxWidth: 316 * u
     }
+    Text {
+        visible: w.prov
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 136 * u
+        text: "ПРЕДВАРИТЕЛЬНО"
+        color: theme.text2; font.family: theme.font; font.pixelSize: 20 * u
+    }
+    Column {                                         // плашка лидеров (800 м и дальше)
+        visible: w.leaders.length > 0
+        x: 10 * u; y: (w.leaders.length > 1 ? 98 : 112) * u; width: 316 * u
+        spacing: 2 * u
+        Repeater {
+            model: w.leaders
+            Item {
+                readonly property real rh: (w.leaders.length > 1 ? 20 : 40) * u
+                width: 316 * u; height: rh
+                Rectangle {
+                    id: lp
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.rh * 0.92; height: width; radius: width / 2
+                    color: ({ "1": "#F2C230", "2": "#D3D8DF", "3": "#D98A45" })[modelData.place] || theme.accent
+                    Text { anchors.centerIn: parent; text: modelData.place; color: "#000000"
+                           font.family: theme.font; font.pixelSize: parent.height * 0.75 }
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: lp.width + 6 * u
+                    width: parent.width - x - lt.width - 8 * u
+                    text: modelData.provisional ? "ПРЕДВАРИТЕЛЬНО"
+                          : (modelData.surname || "") + (modelData.initial ? " " + modelData.initial : "")
+                    color: modelData.provisional ? theme.text2 : theme.text
+                    font.family: theme.font; font.pixelSize: parent.rh * 0.8
+                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: 8 * u; elide: Text.ElideRight
+                }
+                Text {
+                    id: lt
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    text: modelData.time || ""
+                    color: theme.accent; font.family: theme.font; font.pixelSize: parent.rh * 0.8
+                }
+            }
+        }
+    }
     Item {                                           // «бегун» по дорожке
-        visible: (w.mode === "clock" || w.mode === "chase") && !view.clockStopped
+        visible: (w.mode === "clock" || w.mode === "chase") && !view.clockStopped && w.leaders.length < 2
         x: 0; y: 160 * u; width: 336 * u; height: 4 * u
         clip: true
         Rectangle { anchors.fill: parent; color: "#1E1E1E" }

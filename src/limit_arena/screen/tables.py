@@ -70,7 +70,7 @@ RUN_COLS = [{"key": "place", "label": "", "w": 7, "kind": "place"},
 def _cells(r: dict, result: str = "", mark: str = "", place: str | None = None) -> dict:
     return {"place": r["place"] if place is None else place, "lane": r.get("lane", ""), "bib": str(r.get("bib") or ""),
             "surname": r["surname"], "initial": r["initial"], "first": r.get("first", ""), "team": r["flagLabel"] or r["team"],
-            "result": result, "resultRed": bool(r.get("status")), "mark": mark}
+            "flag": r.get("flag", ""), "result": result, "resultRed": bool(r.get("status")), "mark": mark}
 
 
 def heat_table(m: ScreenModel, ev, rnd, heat, kind: str | None = None) -> dict | None:
@@ -338,6 +338,7 @@ def ruler_view(m: ScreenModel, records: dict | None = None, cfg: dict | None = N
             cur = {"kind": "cur", "value": v, "mark": f"{v:.2f}" if v else (res or "").upper(),
                    "surname": nm["surname"], "initial": (nm["firstname"][:1] + ".") if nm["firstname"] else "",
                    "team": me.get("team") or card.get("team") or "", "place": me.get("place") or "",
+                   "flag": flag_key(me.get("team") or card.get("team") or ""),
                    "attempt": card.get("attempt") or 0, "wind": card.get("wind") or ""}
         out["eventName"] = event_title(ev.get("name", ""))
     # шкала стационарная: выставляется до соревнований, своя для длины и для тройного
