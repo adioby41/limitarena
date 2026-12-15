@@ -566,8 +566,7 @@ class Collector:
         elif demo and self.cfg.kind != "reaction":
             tasks.append(self.demo(loop=True))
         elif self.cfg.kind == "reaction":
-            await self._listen("reaction", self.cfg.reaction_port)
-            log.info("ReacTime: жду на %s:%d", self.cfg.host, self.cfg.reaction_port)
+            pass                                       # реакцию спрашивает Hub у ReacTime (reactime.py)
         elif self.cfg.kind == "finish":
             await self._listen("results", self.cfg.finish_port)
             await self._listen("timer", self.cfg.finish_timer_port)

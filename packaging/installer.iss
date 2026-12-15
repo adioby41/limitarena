@@ -73,6 +73,11 @@ Name: "{app}\{#DIR}"; Permissions: users-modify
 Source: "{#SRC}\{#DIR}\*"; DestDir: "{app}\{#DIR}"; Flags: recursesubdirs ignoreversion
 Source: "{#SRC}\Docs\*"; DestDir: "{app}\Docs"; Flags: ignoreversion sharedfile
 
+[InstallDelete]
+; ReacTime теперь находит обычный Сборщик сам (1.0, 15.12.2026)
+Type: files; Name: "{app}\Collector\Collector_ReacTime.vbs"
+Type: files; Name: "{group}\LIMIT Collector ReacTime.lnk"
+
 [Icons]
 #if PART == "control"
 Name: "{group}\LIMIT Controller"; Filename: "{app}\Controller\LimitControl.exe"; WorkingDir: "{app}\Controller"
@@ -85,7 +90,6 @@ Name: "{group}\LIMIT Screen Ruler"; Filename: "{sys}\wscript.exe"; Parameters: "
 Name: "{autodesktop}\LIMIT Screen"; Filename: "{app}\Screen\LimitScreen.exe"; Parameters: "--mode full"; WorkingDir: "{app}\Screen"; Tasks: desktop
 #else
 Name: "{group}\LIMIT Collector"; Filename: "{app}\Collector\LimitCollector.exe"; WorkingDir: "{app}\Collector"
-Name: "{group}\LIMIT Collector ReacTime"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\Collector\Collector_ReacTime.vbs"""; WorkingDir: "{app}\Collector"; IconFilename: "{app}\Collector\LimitCollector.exe"
 Name: "{autodesktop}\LIMIT Collector"; Filename: "{app}\Collector\LimitCollector.exe"; WorkingDir: "{app}\Collector"; Tasks: desktop
 #endif
 Name: "{group}\Docs — SETUP (как подключить Lynx)"; Filename: "{app}\Docs\SETUP.txt"

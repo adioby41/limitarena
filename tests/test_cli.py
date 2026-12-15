@@ -73,4 +73,4 @@ def test_lynx_port_map_matches_setup_doc():
     m = lynx_ports()
     assert m[2000] == ("finish", 0, "results") and m[2030] == ("finish", 0, "timer")
     assert m[2001] == ("field", 1, "results") and m[2021] == ("field", 1, "timer")
-    assert m[2051] == ("field", 11, "timer") and len(m) == 33 and m[1957] == ("reaction", 0, "reaction")
+    assert m[2051] == ("field", 11, "timer") and len(m) == 33 and m[2031] == ("finish", 0, "stop")

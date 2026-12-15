@@ -14,6 +14,13 @@ _portal: list = []                                 # PortalLink текущего
 
 
 _images: list = []                                 # ImageSender — снимки Lynx на портал
+_hub: list = []                                    # Hub — все программы этого компьютера (мастер настройки)
+
+
+def set_hub(hub) -> None:
+    _hub.clear()
+    if hub is not None:
+        _hub.append(hub)
 
 
 def set_images(sender) -> None:
