@@ -5,8 +5,11 @@
 
 - TCP. ReacTime — клиент, подключается и держит соединение. FinishLynx — сервер.
 - Обмен по запросу FinishLynx (кнопка Import ReacTime Data), ReacTime сам ничего не шлёт.
-- FinishLynx → ReacTime: [служебные байты, 41 байт — в загруженном логе испорчены, нужен лог в zip] затем
-  `SOH RRQ STX 0,0,0 EOT` (0,0,0 = текущий забег; в ReacTime включено «Ignore event,round,heat numbers»).
+- FinishLynx → ReacTime одним пакетом 41 байт (из zip, точно):
+  `f1 01 00 1e 02 81 01 01 6b 72 69 4b 01 00 00 00 03 00 02 00 01 00 00 00 01 00 00 00 d1 5f`
+  (служебная шапка Lynx, внутри «kriK») + `01 52 52 51 02 30 2c 30 2c 30 04` = `SOH RRQ STX 0,0,0 EOT`.
+  Что в шапке меняется от запроса к запросу (последние 2 байта d1 5f?) — нужна запись 2–3 нажатий Import подряд.
+   (0,0,0 = текущий забег; в ReacTime включено «Ignore event,round,heat numbers»).
 - ReacTime → FinishLynx (однобайтовый текст, хотя RIF Code Set = Unicode — проверить):
   `SOH RRP STX` `29,3,1,100 Meter Hurdles Women\r\n`
   `,230,1,Merriman,Donica,Ohio State,0.423\r\n` (номер, дорожка, фамилия, имя, принадлежность, реакция) … `EOT`
