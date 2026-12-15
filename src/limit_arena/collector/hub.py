@@ -27,6 +27,7 @@ log = logging.getLogger("collector")
 
 IDLE_SEC = 90
 VERILYNX_PORT = 7101
+FINISH_RC_PORT = 7100
 LYNX_DIR = Path("C:/Lynx")
 FOLDERS_FILE = "startlists.json"
 
@@ -109,6 +110,7 @@ class Hub:
         self.rt = ReacTimeLink(port=rt_port)
         self.rt.on_heat = self._on_reaction
         self.verilynx = False
+        self.finish_rc = False               # FinishLynx отвечает на Remote Control 7100 (снимки)
         self.nx_seen = 0.0
 
     # ---------- общее ----------
@@ -265,9 +267,9 @@ class Hub:
         r.col.apply_reaction(heat)
 
     # ---------- VeriLynx ----------
-    async def _probe_verilynx(self) -> bool:
+    async def _probe_verilynx(self, port: int | None = None) -> bool:
         try:
-            _, w = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", VERILYNX_PORT), 1.5)
+            _, w = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port or VERILYNX_PORT), 1.5)
         except (OSError, asyncio.TimeoutError):
             return False
         w.close()
@@ -286,6 +288,7 @@ class Hub:
             if ok != self.verilynx:
                 self.verilynx = ok
                 self._status()
+            self.finish_rc = await self._probe_verilynx(FINISH_RC_PORT)
             await asyncio.sleep(every)
 
     # ---------- работа ----------
@@ -323,6 +326,7 @@ class Hub:
 
     async def run(self) -> None:
         from .window import set_hub
+        self.loop = asyncio.get_running_loop()
         set_hub(self)
         await self._open_detect(lynx_ports())
         log.info("автопоиск: жду FinishLynx / FieldLynx (портов %d), стартовые FieldLynx — порт %d, ReacTime — порт %d",

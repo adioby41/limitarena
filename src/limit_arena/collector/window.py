@@ -203,6 +203,19 @@ def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT С
     key.returnPressed.connect(apply_key)
 
     row = QHBoxLayout()
+    setup_btn = QPushButton("Что настроить…")
+    setup_btn.setObjectName("key")
+    holder: dict = {}
+
+    def open_setup():
+        from .setup_window import SetupDialog
+        from ..winapp import exe_home
+        if "dlg" not in holder:
+            holder["dlg"] = SetupDialog(w, exe_home(), lambda: _hub[0] if _hub else None,
+                                        lambda: _portal[0] if _portal else None, version)
+        holder["dlg"].show()
+    setup_btn.clicked.connect(open_setup)
+    row.addWidget(setup_btn)
     row.addStretch(1)
     mini = QPushButton("Свернуть")
     mini.clicked.connect(w.showMinimized)
