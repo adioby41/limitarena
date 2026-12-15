@@ -9,12 +9,14 @@
 ## Запрос
 
 ```
-GET https://portal.bfla.eu/lynx/ingest/evt/?kind=track|field
+GET https://portal.bfla.eu/lynx/ingest/evt/?kind=track|field|verilynx
 Authorization: Bearer <ключ соревнования BFLA-…>      (тот же, что для потока Lynx и снимков)
 If-None-Match: "<etag прошлого ответа>"                 (необязательно)
 ```
 
-- `kind=track` — для FinishLynx (бег), `kind=field` — для FieldLynx (техника). Без `kind` — общий файл, как сейчас.
+- `kind=track` — для FinishLynx (бег), `kind=field` — для FieldLynx (техника), `kind=verilynx` — для VeriLynx (заступ).
+  Это те же файлы, что сейчас на портале кнопками «lynx.evt: беговые / технические / стартовые для VeriLynx». Формат eTiming Сборщику не нужен.
+- Для VeriLynx в файл нужны только прыжки с заступом (длина, тройной); сейчас kind=verilynx отдаёт все технические виды — сверить.
 - Содержимое — ровно то, что отдаёт `competitions/<id>/start/lynx.evt?kind=…` с параметрами по умолчанию: UTF-16 с меткой, CRLF.
 - Ключ — те же правила, что у потока: действующий ключ соревнования, даты (за 7 дней до старта … день после), приём Lynx включён.
 
