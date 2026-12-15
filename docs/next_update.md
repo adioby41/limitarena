@@ -50,3 +50,14 @@
     FinishLynx перечитывает lynx.evt из входного каталога сам (подтвердил Дима) — достаточно положить файл в папку.
     Если файл занят Lynx в момент замены — повтор через 5 с, в журнал «файл занят».
     Проверить в понедельник: грузит ли FieldLynx из файла.
+11. Реакция (ReacTime → Сборщик → табло и FinishLynx). Раньше не настраивали (Дима 15.12).
+    По справке Lynx: ReacTime Championship → Database Options → «FinishLynx RIF Port» = Network (connect) IP:порт;
+    в FinishLynx File → Options → Database → «ReacTime Port» = Network (listen) тот же порт. Запасной путь —
+    файл EEE_R_HH.RIF в Output Directory ReacTime = входной каталог FinishLynx, импорт кнопкой.
+    Схема: ReacTime подключается к Сборщику на компьютере FinishLynx (порт 1957), Сборщик:
+    - разбирает RIF → реакция и фальстарт (<0,100) сразу после выстрела на табло и на портал;
+    - тут же пересылает те же байты в FinishLynx (127.0.0.1:1958, ReacTime Port = listen 1958) и отдаёт ReacTime
+      ответ FinishLynx → реакция в результатах FinishLynx и в .lif (как сейчас идёт в табло через \0c ReacTime).
+    - Сборщик не запущен → ReacTime можно переключить напрямую на FinishLynx 1958 (SETUP).
+    Нужно записать (понедельник): lynx_spy.ps1 -Listen 1957 -NxPort 1958 на компьютере FinishLynx между ReacTime
+    и FinishLynx + один сохранённый файл *.RIF. По ним — разбор формата и ответа FinishLynx.
