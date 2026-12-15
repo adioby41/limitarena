@@ -105,7 +105,7 @@ class Hub:
             url = (self.home / "portal.url").read_text(encoding="utf-8").strip() or P.DEFAULT_URL
         except OSError:
             url = P.DEFAULT_URL
-        self.startlists = StartLists(self.home, self.portal_key, url)
+        self.startlists = StartLists(self.home, self.portal_key, url, saved_key=self.saved_key)
         self.nx = NetExchange(port=nx_port)
         self.rt = ReacTimeLink(port=rt_port)
         self.rt.on_heat = self._on_reaction
@@ -115,6 +115,14 @@ class Hub:
 
     # ---------- общее ----------
     def portal_key(self) -> str:
+        from . import portal as P
+        for r in self.roles.values():
+            p = getattr(r.col, "portal", None)
+            if p is not None and p.key:
+                return p.key if p.confirmed else ""        # стартовые — только по подтверждённому ключу
+        return P.confirmed_key(self.home)
+
+    def saved_key(self) -> str:
         from . import portal as P
         for r in self.roles.values():
             p = getattr(r.col, "portal", None)

@@ -323,12 +323,9 @@ class Collector:
                 elif msg.get("type") == "portal_key_req":   # другой Сборщик без ключа (нет Контроллера)
                     if self.portal is not None and self.portal.key:
                         await ws.send(json.dumps({"type": "portal_key", "key": self.portal.key,
-                                                  "at": self.portal.key_at}))
+                                                  "at": self.portal.key_at, "confirmed": self.portal.confirmed}))
                 elif msg.get("type") == "portal_key":       # Контроллер раздаёт ключ портала соревнования
-                    k = str(msg.get("key") or "").strip()
-                    if self.portal is not None and k and k != self.portal.key and len(k) < 200:
-                        self.portal.set_key(k)
-                        log.info("портал: ключ получен от Контроллера")
+                    self._portal_key_msg(msg, "Контроллера")
                 elif msg.get("type") == "clear_heat":        # Контроллер: очистить результаты забега
                     self.clear_heat(msg.get("key") or [])
                 elif msg.get("type") == "rename":            # Контроллер: своё название («Длина», «Ядро»…)
@@ -353,6 +350,22 @@ class Collector:
                                  "encoding": c.parser.encoding} for n, c in self.channels.items()},
                 "db": self.store.counts(), "clients": len(self.clients)}
 
+    def _portal_key_msg(self, msg: dict, who: str, at: float | None = None) -> bool:
+        """Ключ от Контроллера / соседа. confirmed — в Контроллере нажали «ОК» (видно соревнование) сегодня."""
+        p = self.portal
+        k = str(msg.get("key") or "").strip()
+        if p is None or not k or len(k) > 200:
+            return False
+        conf = bool(msg.get("confirmed"))
+        if k != p.key:
+            p.set_key(k, at=at, confirmed=conf)
+            log.info("портал: ключ получен от %s%s", who, "" if conf else " (ждёт подтверждения)")
+            return True
+        if conf and not p.confirmed:
+            p.confirm()
+            return True
+        return False
+
     async def _uplink_handler(self, ws) -> None:
         try:
             async for raw in ws:
@@ -361,12 +374,10 @@ class Collector:
                 except ValueError:
                     continue
                 if msg.get("type") == "portal_key_req" and self.portal is not None and self.portal.key:
-                    await ws.send(json.dumps({"type": "portal_key", "key": self.portal.key, "at": self.portal.key_at}))
-                elif msg.get("type") == "portal_key" and self.portal is not None:
-                    k = str(msg.get("key") or "").strip()
-                    if k and k != self.portal.key and len(k) < 200:
-                        self.portal.set_key(k)
-                        log.info("портал: ключ получен от Контроллера")
+                    await ws.send(json.dumps({"type": "portal_key", "key": self.portal.key, "at": self.portal.key_at,
+                                              "confirmed": self.portal.confirmed}))
+                elif msg.get("type") == "portal_key":
+                    self._portal_key_msg(msg, "Контроллера")
         except websockets.exceptions.WebSocketException:
             pass
 
@@ -387,9 +398,12 @@ class Collector:
                 await asyncio.sleep(every)
                 p = self.portal
                 for m in lst.alive("collector") + lst.alive("uplink"):
-                    if m.get("id") == me or not m.get("pk") or m.get("pk") == portal_fp(p):
+                    if m.get("id") == me or not m.get("pk"):
                         continue
-                    if float(m.get("pkt") or 0) <= p.key_at:
+                    same = m.get("pk") == portal_fp(p)
+                    if same and not (m.get("pkc") and not p.confirmed):
+                        continue                         # тот же ключ (и подтверждён у нас или не у соседа)
+                    if not same and float(m.get("pkt") or 0) <= p.key_at:
                         continue
                     try:
                         async with websockets.connect(f"ws://{m['ip']}:{m['port']}", open_timeout=3) as ws:
@@ -404,8 +418,9 @@ class Collector:
                         continue
                     from .portal import fingerprint
                     if k and fingerprint(k) == m.get("pk"):
-                        p.set_key(k, at=float(r.get("at") or m.get("pkt") or 0) or None)
-                        log.info("портал: ключ получен от Сборщика «%s»", m.get("name", ""))
+                        self._portal_key_msg({"key": k, "confirmed": bool(r.get("confirmed"))},
+                                             f"Сборщика «{m.get('name', '')}»",
+                                             at=float(r.get("at") or m.get("pkt") or 0) or None)
                         break
         finally:
             lst.close()
@@ -560,7 +575,8 @@ class Collector:
                            if self.portal is not None else {}),
                 "images": ({k: v for k, v in self.images.cached.items() if k != "folder"}
                            if self.images is not None else {}),
-                "pk": portal_fp(self.portal), "pkt": (self.portal.key_at if self.portal is not None else 0)}))
+                "pk": portal_fp(self.portal), "pkt": (self.portal.key_at if self.portal is not None else 0),
+                "pkc": bool(self.portal is not None and self.portal.confirmed)}))
         if replay:
             tasks.append(self.replay(replay, speed, loop))
         elif demo and self.cfg.kind != "reaction":

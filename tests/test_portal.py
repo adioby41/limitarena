@@ -56,6 +56,8 @@ class FakePortal:
 
 
 def link(tmp_path, url, channels=(("field", 1), ("field_board", 1)), key=KEY):
+    if key:
+        P.save_confirm(tmp_path, key)                # ключ подтверждён сегодня (Контроллер «ОК»)
     return P.PortalLink(tmp_path, key, "Сектор 1", list(channels), url=url, insecure_for_tests=True)
 
 
@@ -192,11 +194,14 @@ def test_controller_hands_portal_key_to_collector(tmp_path):
         port = list(srv.sockets)[0].getsockname()[1]
         core = ControlCore(discovery_port=0)
         core.loop = asyncio.get_running_loop()
-        core.portal_key = KEY
+        core.portal_key = KEY                                     # открыли Контроллер со старым ключом
         core.manual_collectors.add(f"ws://127.0.0.1:{port}")
         core._sync_collectors()
+        await asyncio.sleep(0.5)
+        assert col.portal.key == ""                               # до «ОК» ключ не раздаётся
+        core.set_portal_key(KEY, confirmed=True)                  # «ОК — работаем с ним»
         await until(lambda: col.portal.key == KEY)
-        assert P.load_key(tmp_path) == KEY
+        assert P.load_key(tmp_path) == KEY and col.portal.confirmed
         core.set_portal_key("BFLA-12-second")
         await until(lambda: col.portal.key == "BFLA-12-second")
         for t in core._col_tasks.values():
@@ -314,6 +319,7 @@ def test_new_key_reconnects_with_new_authorization(tmp_path):
                 pass
         srv = await websockets.serve(handler, "127.0.0.1", 0)
         port = srv.sockets[0].getsockname()[1]
+        P.save_confirm(tmp_path, "BFLA-TEST-old")
         link = P.PortalLink(tmp_path, "BFLA-TEST-old", "n", [("finish", None)],
                             url=f"ws://127.0.0.1:{port}/ws/lynx-ingest/", insecure_for_tests=True)
         task = asyncio.ensure_future(link.run())
@@ -321,7 +327,7 @@ def test_new_key_reconnects_with_new_authorization(tmp_path):
             await asyncio.sleep(0.05)
             if link.state == "live":
                 break
-        link.set_key("BFLA-41-newkeynewkeynewkey")
+        link.set_key("BFLA-41-newkeynewkeynewkey", confirmed=True)
         for _ in range(60):
             await asyncio.sleep(0.05)
             if len(seen) >= 2 and link.state == "live":
@@ -332,3 +338,27 @@ def test_new_key_reconnects_with_new_authorization(tmp_path):
     asyncio.run(main())
     assert seen[0] == "Bearer BFLA-TEST-old"
     assert seen[-1] == "Bearer BFLA-41-newkeynewkeynewkey"
+
+
+def test_unconfirmed_key_waits_and_queues(tmp_path):
+    """Старый ключ в Контроллере: без подтверждения сегодня ничего не уходит, данные ждут в очереди."""
+    async def go():
+        srv = FakePortal()
+        url = await srv.start()
+        P.save_confirm(tmp_path, "BFLA-1-other")                  # подтверждён другой ключ
+        lk = P.PortalLink(tmp_path, KEY, "Сектор 1", [("field", 1)], url=url, insecure_for_tests=True)
+        task = asyncio.ensure_future(lk.run())
+        lk.enqueue("field", 1, b"abc")
+        await asyncio.sleep(0.4)
+        assert lk.state == "wait" and not srv.conns and "подтверждения" in lk.status()["text"]
+        lk.confirm()
+        await until(lambda: lk.state == "live")
+        task.cancel()
+    asyncio.run(go())
+
+
+def test_confirm_is_for_today_only(tmp_path, monkeypatch):
+    P.save_confirm(tmp_path, KEY)
+    assert P.is_confirmed(tmp_path, KEY) and not P.is_confirmed(tmp_path, "BFLA-2-x")
+    monkeypatch.setattr(P, "today", lambda: "2099-01-01")
+    assert not P.is_confirmed(tmp_path, KEY)

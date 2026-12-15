@@ -192,6 +192,7 @@ def attach_portal(col, home: Path, key: str | None = None, url: str | None = Non
         return
     if key:
         P.save_key(home, key)
+        P.save_confirm(home, key)                    # ключ задан руками (--portal-key) — подтверждён
     key = key or P.load_key(home)
     if url:
         (home / "portal.url").write_text(url.strip() + "\n", encoding="utf-8")

@@ -160,6 +160,15 @@ def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT С
     prow.addWidget(pkey, 1)
     prow.addWidget(psave)
     prow.addWidget(pcheck)
+    pconf = QPushButton("Подтвердить ключ")
+    pconf.setObjectName("key")
+    prow.addWidget(pconf)
+
+    def confirm_portal():
+        if _portal:
+            link = _portal[0]
+            link.loop.call_soon_threadsafe(link.confirm) if getattr(link, "loop", None) else link.confirm()
+    pconf.clicked.connect(confirm_portal)
     pl.addLayout(prow)
     lay.addWidget(pbox)
     answer = {"text": ""}
@@ -168,7 +177,8 @@ def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT С
         if _portal and pkey.text().strip():
             link = _portal[0]
             k = pkey.text().strip()
-            link.loop.call_soon_threadsafe(link.set_key, k) if getattr(link, "loop", None) else link.set_key(k)
+            fn = lambda: link.set_key(k, confirmed=True)        # ключ ввели руками — он и подтверждён
+            link.loop.call_soon_threadsafe(fn) if getattr(link, "loop", None) else fn()
             pkey.clear()
     psave.clicked.connect(save_portal_key)
     pkey.returnPressed.connect(save_portal_key)
@@ -288,6 +298,7 @@ def run_in_window(work: Callable[[], None], version: str, title: str = "LIMIT С
                 t = _dt.datetime.fromtimestamp(v["last_ack"]).strftime("%H:%M:%S") if v["last_ack"] else "—"
                 parts.append(f"{k}: отправлено {v['sent']}, принято {v['acked']} ({t})")
             pch.setText("   ".join(parts) or "Каналов для портала нет (для FieldLynx нужен номер сектора)")
+            pconf.setVisible(st["state"] == "wait")
             pimg.setVisible(bool(_images))
             ipick.setVisible(bool(_images))
             iopen.setVisible(bool(_images))

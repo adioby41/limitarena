@@ -61,6 +61,7 @@ class ControlCore:
         self.sizes: dict[str, str] = {}          # тип экрана (big/small), заданный в Контроллере
         self.show_flags: bool | None = None      # флаги команд — настройка соревнования для всех экранов
         self.portal_key = ""                     # ключ портала БФЛА — один на соревнование, раздаётся Сборщикам
+        self.portal_confirmed = False            # «ОК» при открытии (видно соревнование) — только тогда раздаётся
         self.licence_code = ""                   # действующий ключ Контроллера — раздаётся экранам и Сборщикам
         self.locked = False                      # нет ключа: команды экранам не уходят (ставит окно Контроллера)
         self._thread: threading.Thread | None = None
@@ -262,8 +263,8 @@ class ControlCore:
                 async with websockets.connect(url, open_timeout=3, max_size=8 * 1024 * 1024) as ws:
                     m.connected = True
                     self._col_ws[url] = ws
-                    if self.portal_key:                  # ключ портала — всем Сборщикам
-                        await ws.send(json.dumps({"type": "portal_key", "key": self.portal_key}))
+                    if self.portal_key and self.portal_confirmed:      # ключ портала — всем Сборщикам
+                        await ws.send(json.dumps({"type": "portal_key", "key": self.portal_key, "confirmed": True}))
                     async for raw in ws:
                         try:
                             msg = json.loads(raw)
@@ -573,7 +574,7 @@ class ControlCore:
 
     def _push_uplinks(self) -> None:
         """«LIMIT Портал» (мини-Сборщики без экранов) — тоже получают ключ портала от Контроллера."""
-        if not self.portal_key or not self.listener:
+        if not self.portal_key or not self.portal_confirmed or not self.listener:
             return
         from ..collector.portal import fingerprint
         fp = fingerprint(self.portal_key)
@@ -581,14 +582,14 @@ class ControlCore:
         self._uplink_busy = busy
         for m in self.listener.alive("uplink"):
             url = f"ws://{m['ip']}:{m['port']}"
-            if m.get("pk") == fp or url in busy:
+            if (m.get("pk") == fp and m.get("pkc")) or url in busy:
                 continue
             busy.add(url)
 
             async def push(url=url):
                 try:
                     async with websockets.connect(url, open_timeout=3) as ws:
-                        await ws.send(json.dumps({"type": "portal_key", "key": self.portal_key}))
+                        await ws.send(json.dumps({"type": "portal_key", "key": self.portal_key, "confirmed": True}))
                         await asyncio.sleep(0.3)
                     log.info("ключ портала -> %s", url)
                 except Exception as e:
@@ -598,12 +599,14 @@ class ControlCore:
                     busy.discard(url)
             asyncio.ensure_future(push())
 
-    def set_portal_key(self, key: str) -> None:
-        """Новый ключ портала: сразу всем подключённым Сборщикам (и каждому новому при подключении)."""
+    def set_portal_key(self, key: str, confirmed: bool = True) -> None:
+        """Новый ключ портала (введён — значит подтверждён): сразу всем подключённым Сборщикам
+        (и каждому новому при подключении)."""
         self.portal_key = key.strip()
-        if self.loop is None or not self.portal_key:
+        self.portal_confirmed = bool(confirmed and self.portal_key)
+        if self.loop is None or not self.portal_key or not self.portal_confirmed:
             return
-        msg = json.dumps({"type": "portal_key", "key": self.portal_key})
+        msg = json.dumps({"type": "portal_key", "key": self.portal_key, "confirmed": True})
         for ws in list(self._col_ws.values()):
             asyncio.run_coroutine_threadsafe(ws.send(msg), self.loop)
 

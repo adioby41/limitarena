@@ -30,6 +30,11 @@ class ControlBridge(QObject):
         self.core = core
         self.core.show_flags = self.get_flags()
         self.core.portal_key = str(QSettings("LIMIT", "Controller").value("portal_key", "") or "")
+        # при открытии — спросить, тот ли ключ (Дима 15.12.2026): до «ОК» ключ Сборщикам не раздаётся
+        self.core.portal_confirmed = False
+        self._portal_check = {"state": "none", "competition": "", "text": ""}
+        if self.core.portal_key:
+            self._probe_portal(self.core.portal_key)
         try:
             self.core.sizes = dict(json.loads(QSettings("LIMIT", "Controller").value("screen_sizes", "{}") or "{}"))
         except (ValueError, TypeError):
@@ -430,7 +435,8 @@ class ControlBridge(QObject):
         if not key.upper().startswith("BFLA-") or len(key) > 200:
             return "Ключ портала начинается с BFLA-"
         QSettings("LIMIT", "Controller").setValue("portal_key", key)
-        self.core.set_portal_key(key)
+        self.core.set_portal_key(key, confirmed=True)        # ввели сами — значит, тот
+        self._probe_portal(key)
         self.changed.emit()
         return ""
 
@@ -444,6 +450,50 @@ class ControlBridge(QObject):
         return f"Ключ {mask(self.core.portal_key)} сохранён · {where}"
 
     portalKey = Property(str, get_portal_key, notify=changed)
+
+    # ---------- «Сейчас введён ключ соревнования …» при открытии ----------
+    def _probe_portal(self, key: str) -> None:
+        import threading
+        self._portal_check = {"state": "checking", "competition": "", "text": "узнаю у портала, чей ключ…"}
+
+        def work():
+            import asyncio
+            from ..collector.portal import probe
+            try:
+                r = asyncio.run(probe(key))
+            except Exception as e:                                   # не повод падать Контроллеру
+                r = {"ok": False, "competition": "", "text": f"не удалось проверить: {e}"}
+            if key == self.core.portal_key:
+                self._portal_check = {"state": "done", **r}
+            QTimer.singleShot(0, self.changed.emit)
+        threading.Thread(target=work, daemon=True).start()
+
+    def get_portal_ask(self) -> bool:
+        return bool(self.core.portal_key) and not self.core.portal_confirmed
+
+    def get_portal_ask_text(self) -> str:
+        c = self._portal_check
+        if c.get("competition"):
+            return f"«{c['competition']}»"
+        if c.get("state") == "checking":
+            return "проверяю у портала…"
+        return c.get("text") or ""
+
+    def get_portal_ask_note(self) -> str:
+        c = self._portal_check
+        return "" if c.get("competition") or c.get("state") == "checking" else (c.get("text") or "")
+
+    @Slot()
+    def confirmPortal(self) -> None:
+        """«ОК — работаем с ним»: ключ раздаётся всем Сборщикам, они отправляют данные и берут стартовые."""
+        self.core.set_portal_key(self.core.portal_key, confirmed=True)
+        from ..collector.portal import mask
+        log.info("портал: ключ %s подтверждён (%s)", mask(self.core.portal_key), self._portal_check.get("competition", ""))
+        self.changed.emit()
+
+    portalAsk = Property(bool, get_portal_ask, notify=changed)
+    portalAskText = Property(str, get_portal_ask_text, notify=changed)
+    portalAskNote = Property(str, get_portal_ask_note, notify=changed)
 
     @Slot(str, str)
     def setSize(self, addr: str, size: str) -> None:

@@ -58,6 +58,63 @@ def save_key(home: Path, key: str) -> None:
     (home / "portal.key").write_text(key.strip() + "\n", encoding="utf-8")
 
 
+# ---------- подтверждение ключа (Дима, 15.12.2026) ----------
+# Старый ключ в Контроллере не должен разослать чужие стартовые и результаты: ключ работает, только когда его
+# подтвердили сегодня — «ОК» в Контроллере (видно название соревнования), ввод ключа в окне Сборщика или
+# --portal-key. До подтверждения данные копятся в очереди на диске и уходят после него.
+CONFIRM_FILE = "portal_confirm.json"
+
+
+def today() -> str:
+    return dt.date.today().isoformat()
+
+
+def load_confirm(home: Path) -> dict:
+    try:
+        d = json.loads((Path(home) / CONFIRM_FILE).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_confirm(home: Path, key: str) -> None:
+    try:
+        (Path(home) / CONFIRM_FILE).write_text(json.dumps({"fp": fingerprint(key), "day": today()}), encoding="utf-8")
+    except OSError:
+        log.warning("портал: не сохранить подтверждение ключа")
+
+
+def is_confirmed(home: Path, key: str) -> bool:
+    d = load_confirm(home)
+    return bool(key) and d.get("fp") == fingerprint(key) and d.get("day") == today()
+
+
+def confirmed_key(home: Path) -> str:
+    k = load_key(home)
+    return k if is_confirmed(home, k) else ""
+
+
+async def probe(key: str, url: str = DEFAULT_URL, app: str = "LimitControl", timeout: float = 10.0) -> dict:
+    """Чей ключ: отдельное подключение без каналов, hello — {"ok", "competition", "text"}. Данные не шлются."""
+    from websockets.asyncio.client import connect
+    kw = {"additional_headers": {"Authorization": f"Bearer {key.strip()}"}, "open_timeout": timeout}
+    if url.startswith("wss://"):
+        kw["ssl"] = ssl.create_default_context()
+    try:
+        async with connect(url, **kw) as ws:
+            await ws.send(json.dumps({"t": "hello", "v": 1, "node": "Контроллер", "app": app, "session": "probe",
+                                      "channels": []}, ensure_ascii=False))
+            msg = json.loads(await asyncio.wait_for(ws.recv(), timeout))
+    except Exception as e:
+        return {"ok": False, "competition": "", "text": f"нет связи с порталом ({e.__class__.__name__})"}
+    if msg.get("t") == "welcome":
+        return {"ok": True, "competition": str(msg.get("competition") or ""), "text": "портал на связи"}
+    if msg.get("t") == "error":
+        return {"ok": False, "competition": str(msg.get("competition") or ""),
+                "text": ERRORS.get(msg.get("code"), msg.get("code") or "ошибка")}
+    return {"ok": False, "competition": "", "text": f"ответ портала: {msg.get('t')}"}
+
+
 def fingerprint(key: str) -> str:
     """Отпечаток ключа для объявлений в сети (сам ключ не объявляется)."""
     import hashlib
@@ -273,6 +330,8 @@ class PortalLink:
         q = q_all if self.state != "live" else self.outbox.count(older_than=time.time() - 3.0, channels=self.channels)
         if self.state == "live":
             text = "на связи" + (f", в очереди {q}" if q else "")
+        elif self.state == "wait":
+            text = "ждёт подтверждения ключа (Контроллер или «Подтвердить» здесь)" + (f", в очереди {q}" if q else "")
         elif self.state == "off":
             text = self.message or "выключено"
         elif self.state == "error":
@@ -288,12 +347,30 @@ class PortalLink:
             level = "yellow"
         if self.state == "off":
             level = "grey"
+        elif self.state == "wait":
+            level = "yellow"
         return {"state": self.state, "text": text, "level": level, "queue": q_all, "overflow": self.overflow,
                 "competition": self.competition, "key": mask(self.key), "channels": self.stats}
 
-    def set_key(self, key: str, at: float | None = None) -> None:
+    @property
+    def confirmed(self) -> bool:
+        return is_confirmed(self.home, self.key)
+
+    def confirm(self) -> None:
+        """Ключ подтверждён сегодня (Контроллер «ОК», ввод в окне Сборщика): можно отправлять и брать стартовые."""
+        if not self.key:
+            return
+        was = self.confirmed
+        save_confirm(self.home, self.key)
+        if not was:
+            log.info("портал: ключ %s подтверждён — работаю", mask(self.key))
+        self._reconnect()
+
+    def set_key(self, key: str, at: float | None = None, confirmed: bool = False) -> None:
         self.key = key.strip()
         save_key(self.home, self.key)
+        if confirmed and self.key:
+            save_confirm(self.home, self.key)
         self.key_at = at or time.time()
         self.state, self.message = ("connecting", "") if self.key else ("off", "выключено: нет ключа портала")
         log.info("портал: новый ключ %s", mask(self.key))
@@ -364,6 +441,17 @@ class PortalLink:
                 self.state = "off"
                 self._wake.clear()
                 await self._wake.wait()
+                continue
+            if not self.confirmed:                          # старый ключ не должен сам уйти на портал
+                if self.state != "wait":
+                    log.info("портал: ключ %s ждёт подтверждения (Контроллер «ОК» или «Подтвердить» в окне Сборщика)",
+                             mask(self.key))
+                self.state, self.message = "wait", ""
+                self._wake.clear()
+                try:
+                    await asyncio.wait_for(self._wake.wait(), 30)
+                except asyncio.TimeoutError:
+                    pass
                 continue
             wait = None
             conn_key = self.key

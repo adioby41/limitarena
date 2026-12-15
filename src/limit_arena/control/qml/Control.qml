@@ -206,6 +206,37 @@ Rectangle {
         }
     }
 
+    // при открытии: «Сейчас введён ключ соревнования …» — ОК (раздать) или ввести другой
+    Popup {
+        id: portalAskPop
+        objectName: "portalAskPop"
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(root.width - 40, 560); modal: true; padding: 22
+        closePolicy: Popup.NoAutoClose
+        visible: !!control && control.portalAsk && !(control.locked)
+        background: Rectangle { radius: 16; color: root.panel; border.color: root.line }
+        ColumnLayout {
+            anchors.fill: parent; spacing: 12
+            Text { text: "ПОРТАЛ БФЛА · КЛЮЧ СОРЕВНОВАНИЯ"; color: root.ecru; font.family: root.head; font.pixelSize: 18 }
+            Text { color: root.muted; font.pixelSize: 13; text: "Сейчас введён ключ соревнования:" }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.lime; font.pixelSize: 22
+                   text: control ? control.portalAskText : "" }
+            Text { color: root.muted; font.pixelSize: 13; text: "Ключ: " + (control ? control.portalKey : "") }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.red; font.pixelSize: 13
+                   visible: text !== ""; text: control ? control.portalAskNote : "" }
+            Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 12
+                   text: "Пока не нажмёте «ОК», Сборщики не отправляют данные на портал и не берут стартовые — "
+                         + "всё копится и уйдёт после подтверждения." }
+            RowLayout {
+                Layout.fillWidth: true
+                Pill { label: "Ввести другой ключ"
+                       onClicked: { portalIn.text = ""; portalErr.text = ""; portalOk.text = ""; portalPop.open() } }
+                Item { Layout.fillWidth: true }
+                Pill { label: "ОК — работаем с ним"; active: true; onClicked: control.confirmPortal() }
+            }
+        }
+    }
+
     Popup {
         id: heatsPop
         property string url: ""

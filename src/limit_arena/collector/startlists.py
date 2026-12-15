@@ -118,9 +118,12 @@ class Feed:
 
 class StartLists:
     def __init__(self, home: Path, get_key: Callable[[], str], ws_url: str, every: float = EVERY,
-                 fetch: Callable | None = None) -> None:
+                 fetch: Callable | None = None, saved_key: Callable[[], str] | None = None) -> None:
+        """get_key — ключ, по которому можно работать (подтверждён сегодня) или "";
+        saved_key — сохранённый ключ, даже не подтверждённый: по нему видно, что соревнование сменилось."""
         self.home = Path(home)
         self.get_key = get_key
+        self.saved_key = saved_key or get_key
         self.url = evt_url(ws_url)
         self.every = every
         self.feeds: dict[str, Feed] = {}
@@ -170,9 +173,9 @@ class StartLists:
 
     def _load_cache(self, f: Feed) -> None:
         meta = self._load_meta()
-        key = self.get_key() or ""
-        if meta.get("key") and key and meta.get("key") != key_fp(key):
-            return                                   # кеш другого соревнования — не брать
+        key = self.saved_key() or ""
+        if meta.get("key") and (not key or meta.get("key") != key_fp(key)):
+            return                                   # кеш другого соревнования (или ключа нет) — не брать
         try:
             data = (self.cache_dir / f"{f.kind}.evt").read_bytes()
         except OSError:
@@ -274,24 +277,25 @@ class StartLists:
             return 0, str(e).encode("utf-8", "replace"), ""
 
     def check_key(self) -> None:
-        key = self.get_key() or ""
+        key = self.saved_key() or ""
         meta_key = self._load_meta().get("key", "")
         if key and meta_key and meta_key != key_fp(key):
             self.drop_cache("новый ключ — другое соревнование")
-        self._key_seen = key
+        self._key_seen = self.get_key() or ""
 
     async def step(self, now: float | None = None) -> None:
         now = time.time() if now is None else now
         key = self.get_key() or ""
-        if key != self._key_seen:
+        if key != self._key_seen or (self.saved_key() or "") != getattr(self, "_saved_seen", None):
+            self._saved_seen = self.saved_key() or ""
             self.check_key()
         loop = asyncio.get_running_loop()
         for f in list(self.feeds.values()):
-            if f.pending:
+            if f.pending and key:                    # в папки Lynx — только по подтверждённому ключу
                 self.flush(f)
             if not key or now - f.checked < self.every:
                 if not key:
-                    f.error = "нет ключа портала"
+                    f.error = "нет подтверждённого ключа портала (Контроллер «ОК» или окно Сборщика)"
                 continue
             f.checked = now
             url = f"{self.url}?kind={f.kind}"
